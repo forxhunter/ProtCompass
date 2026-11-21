@@ -384,16 +384,16 @@ benchmark; the manuscript does not use them.
 
 | Hugging Face path (= path under `protcompass/`) | Contents | Size |
 |---|---|---|
-| `extract/embeddings/<task>/<encoder>/` | pooled embeddings (`train/valid/test.npy`, `ids_*.txt`, `meta.json`) of 33 encoders (all but dMaSIF, whose embeddings are regenerated with `extract/patched/dmasif_official.py`) and the composition reference on the ten tasks | 6.5 GB |
+| `extract/embeddings/<task>/<encoder>/` | pooled embeddings (`train/valid/test.npy`, `ids_*.txt`, `meta.json`) of 33 encoders (all but dMaSIF, whose embeddings are regenerated with `extract/patched/dmasif_official.py`) and the composition reference on the ten tasks | 7.4 GB |
 | `extract/manifest/*.csv` | task manifests: id, split, sequence, structure file, label (the three smaller ones are also in this repository) | 0.12 GB |
 | `extract/pairs/ppi_affinity_pairs.csv`, `extract/encoder_input_audit.csv`, `encoder_atom_audit.csv`, `encoder_sidechain_audit.csv` | PPI pairs and input audit (also in this repository) | <0.01 GB |
-| `probing_embeddings/<encoder>/` | per-residue and pooled embeddings of the same 33 encoders on the 19,461 CATH 4.3 domains | 96.9 GB |
+| `probing_embeddings/<encoder>/` | per-residue and pooled embeddings of the same 33 encoders on the 19,461 CATH 4.3 domains | 111.6 GB |
 | `probing_embeddings_vframe/` | GVP, GCPNet and MACE with the direction of their vector channels kept | 5.2 GB |
 | `probing_data/labels.h5`, `probing_data/splits/` | probe labels, coordinates and splits | 0.32 GB |
 | `extract/ab_modality/embeddings/`, `extract/ab_modality/probing_embeddings/` | ESM3 and SaProt without structure input, and SaProt with shuffled 3Di tokens | 1.5 GB, 23.5 GB |
 | `confirmation/`, `confirmation2/` | the two CATH 4.4 probing cohorts (`labels_v44.h5`, `cohort_manifest.csv`, embeddings) | 3.7 GB, 2.6 GB |
-| `confirmation_downstream/` | held-out downstream proteins (cohort lists and embeddings) | 0.54 GB |
-| `masif_site/` | residue-level interface task (`labels.h5`, exclusions, summary, embeddings) | 20.2 GB |
+| `confirmation_downstream/` | held-out downstream proteins (cohort lists and embeddings) | 0.62 GB |
+| `masif_site/` | residue-level interface task (`labels.h5`, exclusions, summary, embeddings) | 23.5 GB |
 | `atlas/data_v4/*.json` | latent-space atlas data, including `atlas.json` | 0.06 GB |
 | `checkpoints/<encoder>/<file>` | pretrained checkpoints of six structure encoders (see [Model weights](#model-weights)) | 0.16 GB |
 
