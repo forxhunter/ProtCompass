@@ -24,7 +24,7 @@ $PY scripts/causal_demand_v2.py > erasure/causal_demand_v2_report.txt 2>&1
 tail -25 erasure/causal_demand_v2_report.txt
 
 step "Figure 4"
-$PY scripts/make_main_figures.py 2>&1 | tail -4
+$PY scripts/make_figures_unified.py fig4 2>&1 | tail -4
 
 step "recompile"
 cd "$MS"

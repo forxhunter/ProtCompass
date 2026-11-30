@@ -22,7 +22,7 @@ details of the original record are omitted from this copy.
 
 ## Outputs computed on a second machine
 
-Part of the repair-grid shards ran on a second machine, from a copy of this directory whose scripts differ only in
+Part of the restoration-grid shards ran on a second machine, from a copy of this directory whose scripts differ only in
 the root path. That machine used Python 3.14, NumPy 2.5.3, SciPy 1.18.1 and scikit-learn 1.9.1.
 
 The affected outputs are:
@@ -40,7 +40,7 @@ keep the same pairs under the matched-null effect rule (Appendix, matched-null s
 probing set) were computed on a third machine with an RTX 4090 and PyTorch 2.8.0, from a worklist of parsed atom
 records (`extract/remote_dmasif/`); the other structures were computed locally. For 60 structures computed on both
 machines the largest absolute difference between the two embeddings is 2.1e-6. Every analysis of the dMaSIF
-embeddings ran locally in the main environment, including the fluorescence and PPI-affinity cells of the repair grid.
+embeddings ran locally in the main environment, including the fluorescence and PPI-affinity cells of the restoration grid.
 
 **Cells added on 2026-11-19.** Two gaps of the panel were filled on the same third machine (RTX 4090, PyTorch 2.8.0),
 with `extract/common.py` and the wrappers in `extract/patched/` unchanged apart from the root path
@@ -55,7 +55,7 @@ with `extract/common.py` and the wrappers in `extract/patched/` unchanged apart 
 `extract/remote_gap/finalize_gap.py` recomputes twelve proteins per encoder on the first machine (CPU) before it
 writes the embeddings; the largest relative difference is 2.1e-4 for SaProt and both GCPNets and 7.3e-4 for
 FoldVision, and each `meta.json` records it under `remote_check`. The downstream scores, the erasure cells, the
-repair grid and the variance audit of FoldVision on remote homology, and the interface probe of the four encoders,
+restoration grid and the variance audit of FoldVision on remote homology, and the interface probe of the four encoders,
 were also fitted on the third machine (`extract/remote_gap/prep_score.py`), with scikit-learn 1.7.2, SciPy 1.15.3 and
 pandas 2.3.3 as in the main environment. Summaries and tables were rebuilt locally.
 
@@ -89,20 +89,20 @@ structure files.
 - The randomly initialised GearNet was not replaced. The released GearNet-Edge architecture with random weights gives
   activations in the thousands, which do not fit the half-precision storage of the residue embeddings.
 
-**Erasure and repair analyses of the seven encoders (2026-11-20).** Every erasure, repair and held-out downstream
+**Erasure and restoration analyses of the seven encoders (2026-11-20).** Every erasure, restoration and held-out downstream
 cell of the seven re-extracted encoders was refitted with the scripts of this repository. The rows of the other 27
 encoders were kept as released. The new rows are in part files whose names contain `official`, for example
 `erasure/parts/erasure_v2_official_*.csv` and `erasure/named_pairs_full/*__official*.csv`; the earlier rows of the seven
 encoders were removed from the other part files.
 
 - Most cells were fitted on the third machine (scikit-learn 1.7.2, SciPy 1.15.3 and pandas 2.3.3 as in the main
-  environment). The fixed-head erasure, the candidate repair grid, the LEACE comparison of `qd/leace_check/`, the
+  environment). The fixed-head erasure, the candidate restoration grid, the LEACE comparison of `qd/leace_check/`, the
   recoverability check, the variance-matched add-back study, the pre-registered labels and the held-out downstream
   analyses were fitted on the first machine.
 - An erasure cell is reproducible for a fixed number of BLAS threads and changes with that number. The erasure sweep,
-  the full and candidate repair grids and the LEACE comparison used four threads (three for the repair grid of
-  pretrained GearNet). The chain-disjoint PPI cross-validation, the kernel repair, the competing-feature and
-  decomposition analyses, the control ladder, the two-layer checks and repairs, the add-back study, the
+  the full and candidate restoration grids and the LEACE comparison used four threads (three for the restoration grid of
+  pretrained GearNet). The chain-disjoint PPI cross-validation, the kernel restoration, the competing-feature and
+  decomposition analyses, the control ladder, the two-layer checks and two-layer restoration, the add-back study, the
   recoverability check, the synthetic positive controls and the calibration used three. The fixed-head erasure used
   one. In a test of three encoders on two properties, single
   scores fitted with one and with four threads differ by a mean 0.0004 to 0.0012 on solubility, 0.002 to 0.004 on
@@ -126,12 +126,6 @@ encoders were removed from the other part files.
   The six-encoder add-back study (`erasure/addback_rescue.csv`) was rerun in the same way on the third machine and
   merged by the same rule. There the scores of the unchanged encoders differ between the two runs by a median 0.0006
   and at most 0.006 with the linear probe, and by a median 0.004 and at most 0.038 with the two-layer probe.
-- The first screening version of the erasure analysis (`scripts/erasure.py` and `scripts/erasure_robustness.py
-  --skip-mlp --control-ranks 8`) was rerun for the seven encoders on the third machine with three BLAS threads
-  (`erasure/parts/erasure_results_official_*.csv`, `erasure_conditional_official_*.csv`). Their earlier rows were
-  removed from the other part files and from `erasure/erasure_partial.csv`, and `erasure/causal_demand.csv` was
-  rewritten. `erasure/demand_restricted.csv` and `erasure/demand_prediction_test*.csv` read the second-version sweep
-  and were rewritten after its rerun.
 - The pre-registered labels and the held-out downstream proteins were evaluated before the re-extraction. Their
   outputs from that time are in `prereg/before_reextraction/` and `confirmation_downstream/before_reextraction/`; the
   files in `prereg/` and `confirmation_downstream/` hold the repeated analyses. No verdict differs.

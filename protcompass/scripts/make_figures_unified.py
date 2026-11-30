@@ -1,15 +1,14 @@
-"""The four data figures in one style: Figure 2, Figure 3, Figure 4 and the residue-ranking figure.
+"""The data figures of the manuscript in one style: Figure 2, Figure 3, Figure 4 and the residue-ranking figure.
 
-Same data and values as the scripts of the earlier figure layout (make_figure2_symmetric.py, make_figures_paper.py,
-paper/scripts/plot_residue_rankings.py). What is unified:
+What is unified:
   - one canvas width (6.6 in) for every figure, cropped only vertically, so text has the same printed size in all four;
   - one set of font sizes (row labels 6, encoder names 5.6, numeric ticks 6, axis labels 6.5, legends 5.8, panel
     letters 10 bold) and one font family;
-  - one colour style, taken from Figure 1: muted slate teal (probe scores), terracotta (downstream scores, repair
-    detections), indigo blue / terracotta / purple (declared class as name colour; blue / terracotta also for the
-    measured input group) and cool greys; the colours differ by role and share one saturation and lightness range;
-  - one layout grammar: full box on heat maps, bottom spine only on dot plots, frameless legends below the panels,
-    hatched cells for missing values.
+  - the colours of Figure 1: indigo, teal and purple for sequence-based, structure-based and multimodal encoders
+    (blue and teal also for the measured input group); teal for probe scores, terracotta for downstream
+    scores and purple for the erasure and restoration analysis; greys for everything that is not a result;
+  - one layout grammar: borderless heat maps with reference columns on the left, bottom spine and light grid on dot
+    plots, frameless legends below the panels grouped by quantity, hatched cells for missing values.
 No text is drawn inside a figure other than axis labels, tick labels, legends and panel letters.
 
   python scripts/make_figures_unified.py     # from protcompass/; writes Figure2, Figure3, Figure4 and

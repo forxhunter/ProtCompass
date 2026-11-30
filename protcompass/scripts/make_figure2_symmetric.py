@@ -2,7 +2,7 @@
 text states: every readout fitted once on the training split, the readout family of every source (encoder or floor)
 chosen on validation, the test score read once (symmetric/results_superfamily/by_source).
 
-Layout and palette are those of make_figures_paper.fig2. Probes: the fifteen of the floor comparison, less contact
+Probes: the fifteen of the floor comparison, less contact
 density and contact order, which a floor contains, grouped into the nine IIPs they belong to; sequence recovery (I10)
 is not drawn, because the one-hot floor contains its label. Floor strip: the best of the six sequence floors, and the
 best of all ten written floors on the full stored atoms, per IIP (IIP mean of each floor, then the maximum).

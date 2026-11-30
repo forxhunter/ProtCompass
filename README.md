@@ -7,7 +7,7 @@ Journal of Chemical Information and Modeling.
 
 ## Overview
 
-Protein encoders are usually evaluated with structural probing, downstream prediction and concept erasure. These
+Protein encoders are usually evaluated with structural probing, downstream prediction and property erasure. These
 measurements can mix signal the encoder learned with information that is already present in the input or that the
 evaluation itself introduces. ProtCompass compares every score with a matched reference that measures what the input
 or the intervention alone explains:
@@ -17,8 +17,9 @@ or the intervention alone explains:
   (the **floor**);
 - it compares downstream scores with a non-learned reference made of amino-acid composition and length, and with
   group controls for model size, training status and architecture family;
-- it controls concept-erasure experiments for the representation capacity removed together with the property, and
-  asks whether adding the property back repairs its own erasure.
+- it controls property-erasure experiments for the representation variance removed together with the property, and
+  asks whether restoring the property recovers more after its own erasure than after a matched control (selective
+  restoration).
 
 The release covers 34 encoders, 21 probes and ten downstream tasks. The section
 [Reproducing each table and figure](#reproducing-each-table-and-figure) maps every table and figure of the
@@ -28,7 +29,8 @@ manuscript and of its Supporting Information (SI) to the script and the result f
   <img src="figures/Figure1.png" alt="Overview of ProtCompass" width="850">
 </p>
 <p align="center"><em>Figure 1. Overview of ProtCompass: input audit, structural probing against input floors,
-downstream prediction against sequence baselines, and erasure with a variance-matched null and add-back repair.</em></p>
+downstream prediction against the composition reference, and property erasure with a variance-matched control and
+selective restoration.</em></p>
 
 ## Contents
 
@@ -37,7 +39,6 @@ downstream prediction against sequence baselines, and erasure with a variance-ma
 - [Probing labels and downstream tasks](#probing-labels-and-downstream-tasks)
 - [Key findings](#key-findings)
 - [Confirmation cohorts and held-out tests](#confirmation-cohorts-and-held-out-tests)
-- [Latent-space atlas](#latent-space-atlas)
 - [Within-model, pretraining, fixed-head and stability controls](#within-model-pretraining-fixed-head-and-stability-controls)
 - [Repository layout](#repository-layout)
 - [Data and embeddings](#data-and-embeddings)
@@ -45,15 +46,14 @@ downstream prediction against sequence baselines, and erasure with a variance-ma
 - [Environment](#environment)
 - [Quick start](#quick-start)
 - [Reproducing each table and figure](#reproducing-each-table-and-figure)
-- [Additional tables and figures (not in the manuscript)](#additional-tables-and-figures-not-in-the-manuscript)
 - [Earlier version](#earlier-version)
 
 ## The three analyses
 
-The code and this README name a few things differently from the manuscript. A *floor* is the score of a non-learned
-reference descriptor (the input floor of the manuscript). The *variance-matched null* is the variance-matched control.
-The *effect rule* is the sham-referenced selection rule, and *add-back* is the selective repair test. Sequence-only
-encoders are the coordinate-insensitive encoders.
+This README uses the terms of the manuscript. File names, column names and some scripts keep shorter names:
+`ref_*` and *floor* for the input floors (scores of reference descriptors), `null` (as in `R_null`, `eff_null`) for the
+variance-matched control, `named_by_effect_rule` for the erasure selection rule, `passes_R_rule` for the restoration
+rule, and *add-back* (`addback_*.py`) or *repair* for selective restoration.
 
 ### 1. Structural probing against input-matched non-learned floors
 
@@ -61,16 +61,16 @@ encoders are the coordinate-insensitive encoders.
   training, 1,948 validation and 1,948 test proteins; a topology-disjoint split is used for confirmation. Residue- and
   pair-level probes are fitted on 3,000 training and 500 validation domains and scored on 1,000 test domains;
   protein-level probes use the full split.
-- **Readouts.** All encoders stay frozen. Each probe is read with a linear model and with an MLP-2 (two hidden layers
-  of width 128). The readout is selected on validation and evaluated once on test.
-- **Floors.** Ten non-learned descriptors are run through the same probes, splits, readouts and seeds: six sequence
+- **Probes.** All encoders stay frozen. Each label is fitted with a linear probe and with a two-layer probe (MLP-2,
+  two hidden layers of width 128). The probe is selected on validation and evaluated once on test.
+- **Floors.** Ten non-learned descriptors are run through the same probes, splits, probes and seeds: six sequence
   floors (`ref_length`, `ref_position`, `ref_aa`, `ref_seq_window`, `ref_seq_expert`, `ref_seq_global`) and four
   coordinate floors (`ref_coords`, `ref_backbone`, `ref_global`, `ref_pairhist`). Each encoder is compared with the
   floor built from the inputs the audit measures it to read. A cell counts as below the floor when the paired 95%
   confidence interval of the encoder minus floor gap (2,000 paired bootstrap samples of test proteins) lies entirely
   below zero.
 - **Label determinacy.** Eleven of the 15 labels in the comparison are determined by the coordinates given to
-  structure encoders; for two of these (contact density, contact order) the floor contains the label by construction.
+  coordinate-reading encoders; for two of these (contact density, contact order) the floor contains the label by construction.
   Relative solvent accessibility, RSA bins and B-factor are not functions of the encoder's input, and fold architecture
   is neither shown to be one nor shown not to be.
 
@@ -80,7 +80,7 @@ Code: `protcompass/scripts/run_probing_suite.py` (probe protocol), `protcompass/
 
 ### 2. Downstream prediction against a composition-and-length reference and group controls
 
-- Ten scored tasks (listed below). Pooled protein embeddings, readout selected on validation, test score averaged over
+- Ten scored tasks (listed below). Pooled protein embeddings, prediction head selected on validation, test score averaged over
   three seeds. Training is capped at 6,000 proteins on eight tasks.
 - **Reference.** `ref_composition`, a non-learned descriptor of amino-acid composition and length, is scored like an
   encoder (`protcompass/scripts/make_downstream_reference.py`, `downstream_reference_table.py`). Its 23 columns are
@@ -95,24 +95,25 @@ Code: `protcompass/scripts/run_probing_suite.py` (probe protocol), `protcompass/
 Code: `protcompass/extract/extract.py` (embeddings from audited inputs), `protcompass/extract/score2.py` (scoring),
 `protcompass/extract/scores2_*.csv` (results).
 
-### 3. Concept erasure with the effect rule and the add-back repair rule
+### 3. Property erasure with the erasure selection rule and the restoration rule
 
 - Eight protein-level properties are computed for every protein; six independent ones are erased, giving 60
   task-property pairs over ten tasks (charge and hydrophobic fraction are treated as functions of amino-acid
   composition). LEACE removes the linear subspace carrying the property and the downstream head is retrained, so the
   analysis measures linear-head demand.
-- **Controls.** A *sham* erasure applies LEACE to a row-permuted copy of the property. A *variance-matched null*
-  removes the same share of representation variance from directions that carry little of the property.
-- **Effect rule.** For a retrained-head test score S, the erasure effect against a set of control erasures N is
-  Δ(N) = mean over E in N of S(EX) − S(E_p X). The rule names a pair when the effect passes a two-sided sign test over
+- **Controls.** The *sham control* applies LEACE to a row-permuted copy of the property. The *variance-matched
+  control* removes the same share of representation variance along principal components that carry little of the
+  property.
+- **Erasure selection rule.** For a retrained-head test score S, the erasure effect against a set of control erasures N is
+  Δ(N) = mean over E in N of S(EX) − S(E_p X). The rule selects a pair when the effect passes a two-sided sign test over
   encoders at Holm-corrected p < 0.05 over the 60 pairs, its mean over encoders is at least 0.02, and the property
   varies on the task.
-- **Repair rule.** An independently computed descriptor q of the property is added back to the erased and to the null
-  representations: R(N) = [S(E_p X ⊕ q) − S(E_p X)] − mean over E in N of [S(EX ⊕ q) − S(EX)]. A positive contrast
-  means q restores more after its own erasure than after a matched control erasure. The repair rule is the effect rule
-  with its contrast replaced by R_var and nothing else changed. A row-permuted descriptor is the negative control.
+- **Restoration rule.** An independently computed descriptor q of the property is concatenated to the erased and to the
+  control representations: R(N) = [S(E_p X ⊕ q) − S(E_p X)] − mean over E in N of [S(EX ⊕ q) − S(EX)]. A positive contrast
+  means q restores more after its own erasure than after a matched control erasure. The restoration rule is the erasure
+  selection rule with its contrast replaced by R_var and nothing else changed. A row-permuted descriptor is the negative control.
 
-Code: `protcompass/scripts/erasure_v2.py` (erasure grid), `addback_named_pairs.py` (add-back grid),
+Code: `protcompass/scripts/erasure_v2.py` (erasure grid), `addback_named_pairs.py` (restoration grid),
 `named_pair_verdicts.py` (both rules), `exclusion_bounds.py` and `causal_demand_v2.py` (detection bounds);
 results in `protcompass/erasure/`.
 
@@ -142,9 +143,9 @@ is built from the same atoms. Results: `protcompass/extract/encoder_input_audit.
 
 ## Probing labels and downstream tasks
 
-**Probing suite.** 21 probes in ten protein property groups (PPGs); 15 enter the floor comparison.
+**Probing suite.** 21 probes in ten protein property groups (I1 to I10); 15 enter the floor comparison.
 
-| PPG | Probes |
+| Group | Probes |
 |---|---|
 | I1 Local conformation | backbone φ, ψ (circular; 36-bin forms fitted, not compared) |
 | I2 Local curvature | local curvature |
@@ -174,7 +175,7 @@ binding) were excluded after their labels were found unusable as labelled. Ten a
 | Membrane vs soluble | AUROC | DeepLoc 2 |
 
 Stability, fluorescence, solubility and PPI affinity use ESMFold-predicted structures where experimental structures
-are unavailable. Residue-level readouts are tested on two rebuilt tasks: residue-pair contacts and MaSIF interface
+are unavailable. Residue-level prediction is tested on two rebuilt tasks: residue-pair contacts and MaSIF interface
 residues (`protcompass/contact_task/`, `protcompass/masif_site/`).
 
 ## Key findings
@@ -182,12 +183,12 @@ residues (`protcompass/contact_task/`, `protcompass/masif_site/`).
 Numbers are copied from the manuscript and its Supporting Information (SI). Each paragraph names where they are
 reported.
 
-**Structural probing** (Results, "Input References Reveal What Structural Probes Measure"; Table 1 and
+**Structural probing** (Results, "Structural Probe Scores Depend on the Encoder's Input"; Table 1 and
 Figure 2; SI Section S2).
 - Across the 256 coordinate-encoder–label comparisons on determined labels, 238 score below their input-matched
   floor, 2 are unresolved and 16 score above it; none of the 110 sequence-only comparisons falls below its sequence
   floor.
-- Removing contact density and contact order, whose floors contain the target: 191 of 209 coordinate comparisons fall
+- Removing contact density and contact order, whose floors contain the label: 191 of 209 coordinate comparisons fall
   below the floor, against 0 of 90 sequence-only comparisons.
 - A label-agnostic neighbourhood floor (K = 8) gives 124 of 184 against 0 of 80. On the four determined labels with
   weaker floors, 74 of 92 coordinate comparisons fall below, including 35 of 52 pretrained comparisons.
@@ -206,7 +207,7 @@ Section S3).
   across architecture families (+0.053 [−0.016, +0.122]; permutation p = 0.081).
 - The composition-and-length reference comes within 0.02 of the median encoder on solubility, GO-BP and localization.
   On these three tasks the best encoder exceeds it by 0.119–0.235, and the median of the eight pretrained
-  sequence encoders with at least 100M parameters exceeds it by 0.103–0.205.
+  sequence-only encoders with at least 100M parameters exceeds it by 0.103–0.205.
 - The reference depends on its feature set on four tasks. Adding 20 physicochemical descriptors to composition changes
   the reference by at most 0.038 on nine tasks and raises it to 0.428 on PPI affinity, where the composition reference
   varies between seeds (seed SD 0.286). Adding the 400 dipeptide frequencies changes it by at most 0.021 on six tasks
@@ -218,21 +219,23 @@ Section S3).
 
 <p align="center"><img src="figures/Figure3.png" alt="Figure 3" width="760"></p>
 
-**Concept erasure** (Results, "Controlled Erasure and Repair Link Parent Protein Composition to Stability Prediction"; Figure 4; SI
+**Property erasure** (Results, "Controlled Erasure and Restoration Link Parent Protein Composition to Stability Prediction"; Figure 4; SI
 Section S4).
-- LEACE lowers the linear readout of the erased property from a median 0.718 to 0.002; nonlinear readouts keep much
-  of it. Synthetic tests recover a property that is used and give effects within ±0.011 when it is not.
-- Against the sham, eight task–property pairs show a consistent drop, but the real erasure removes a median 3.6× more
-  representation variance than the sham. Against the variance-matched null, two of the eight remain consistent: burial
+- LEACE lowers the linear probe score of the erased property from a median 0.718 to 0.002; two-layer probes keep much
+  of it. Positive controls detect a deliberately introduced linear dependence and give effects within ±0.011 when
+  none is introduced.
+- Against the sham control, eight task–property pairs satisfy the erasure selection rule, but targeted erasure
+  removes a median 3.6× more representation variance than sham erasure. Against the variance-matched control, two of
+  the eight remain consistent: burial
   and packing, and amino-acid composition, both on fluorescence. The variance match is within 1% on 60% of audited
   cells and within 5% on 83%.
-- Over 60 task–property pairs the repair rule names seven candidates: three on PPI affinity, two on fluorescence,
+- Over 60 task–property pairs the restoration rule selects seven candidates: three on PPI affinity, two on fluorescence,
   amino-acid composition on stability and amino-acid composition on solubility.
 - The three PPI signals disappear when training and test share no protein chains. On fluorescence, simple mutation
-  statistics alone reach Spearman ρ = 0.49; with them included, the repairs for composition and burial/packing fall to
+  statistics alone reach Spearman ρ = 0.49; with them included, the restoration contrasts for composition and burial/packing fall to
   +0.004 and +0.0004.
 - Two pairs are retained: composition on stability, and composition on solubility with a contrast of +0.021 at the
-  selection threshold of 0.02. On stability, with the same competing features composition restores +0.101 and is
+  magnitude threshold of 0.02. On stability, with the same competing features composition restores +0.101 and is
   positive for 30 of 32 encoders; a kernel-based intervention gives +0.080 on 33 of 34 encoders. The composition of the
   parent protein carries the signal (+0.088 on 31 of 32 encoders); the composition change introduced by the mutation
   does not (+0.002).
@@ -254,7 +257,7 @@ nonlinear head the stability composition signal is positive on 7 of 12 encoders.
 
 ## Confirmation cohorts and held-out tests
 
-(Results, "Input References Reveal What Structural Probes Measure" and "Controlled Erasure and Repair Link Parent
+(Results, "Structural Probe Scores Depend on the Encoder's Input" and "Controlled Erasure and Restoration Link Parent
 Protein Composition to Stability Prediction"; SI Section S5, Tables S26 to S33.)
 
 - **Unseen CATH topologies.** On 1,924 domains from unseen CATH topologies, 240 of 256 coordinate cells remain below
@@ -274,32 +277,12 @@ Protein Composition to Stability Prediction"; SI Section S5, Tables S26 to S33.)
 - **Two CATH 4.4 cohorts** of domains absent from CATH 4.3 (`protcompass/confirmation/`, `protcompass/confirmation2/`).
   The sequence-only and undetermined-label predictions hold in both; two predictions on individual encoders fail.
 - **Downstream held-out proteins.** Previously unscored proteins, with the fitting and scoring rules frozen before
-  evaluation (`protcompass/confirmation_downstream/freeze.json`). Selective repair holds on these proteins, while the
+  evaluation (`protcompass/confirmation_downstream/freeze.json`). Selective restoration holds on these proteins, while the
   variance-matched erasure effect can lose its consistency in sign. Paired protein bootstraps quantify uncertainty,
-  and multi-output readouts complete the four tasks that need larger heads. Four encoders of the held-out panels
+  and multi-output prediction heads complete the four tasks that need larger heads. Four encoders of the held-out panels
   (ESM-IF1, ProteinMPNN, GearNet-pre and PottsMPNN-pre) were re-extracted after this evaluation and the analyses were
   repeated under the frozen rules; no verdict differs, and the outputs from before the re-extraction are in
   `protcompass/confirmation_downstream/before_reextraction/`.
-
-## Latent-space atlas
-
-The atlas is released with this repository and is not part of the manuscript or its Supporting Information.
-
-The atlas maps where every encoder places the proteins of each scored task, one layer per task (about 2,000 proteins
-per layer, stratified by class, seed 42), for the 33 encoders of the panel at the time it was built (32 on remote homology); dMaSIF joined the panel later and is not in the atlas. Each embedding is mean-pooled,
-reduced by UMAP (k = 10, seed 42) and Procrustes-aligned to ESM2-150M. Encoders are compared by debiased linear CKA and
-k-nearest-neighbour overlap on the full embeddings, and each panel is scored by 10-NN label purity.
-
-- On all ten task layers the encoder whose ten nearest neighbours most often share a protein's label reads sequence
-  only.
-- Neighbourhood purity against chance detects all four failures in a discarded embedding cache (all-zero dMaSIF
-  embeddings, a collapsed PottsMPNN checkpoint, an incomplete IPA entry, and an unseeded GCPNet wrapper).
-
-Files: `protcompass/scripts/build_atlas_v4.py` (build), `make_atlas_figures_paper.py` (figures),
-`emit_atlas_summary.py` (summary table); `protcompass/atlas/data_v4/summary.json`; the atlas data
-`protcompass/atlas/data_v4/atlas.json` (28 MB) is on Hugging Face; figures in `figures/atlas/`.
-
-<p align="center"><img src="figures/atlas/cka_grid.png" alt="CKA between encoders on every atlas layer" width="700"></p>
 
 ## Within-model, pretraining, fixed-head and stability controls
 
@@ -309,7 +292,7 @@ organised, and pointers to working notes that are not released); `protcompass/PR
 changed line. The `.sha256` files are the checksums recorded before scoring and refer to the unedited originals.
 
 - **Within-model modality ablation** (SI Section S3.4, Tables S11 and S12; `protcompass/extract/ab_modality/`). ESM3 is run with the true sequence and no
-  structure, and SaProt with every 3Di token replaced by `#`. The structure input raises fold recognition for both
+  structure, and SaProt with every 3Di token replaced by `#`. The structure input raises remote homology for both
   models (ESM3 +0.055, SaProt +0.117) and lowers fluorescence for both (ESM3 −0.119, SaProt −0.136). Removing the
   structure input lowers the probe score on 29 of the 30 cells; with the structure input SaProt is below the floor of
   its atoms on all eleven determined labels and ESM3 on eight, and with the same weights and the sequence only both are
@@ -322,13 +305,13 @@ changed line. The `.sha256` files are the checksums recorded before scoring and 
   unresolved; 54 of the 55 determined cells of the random versions and 50 of the 55 of the pretrained versions are
   below the floor.
 - **Fixed-head erasure** (SI Section S4.5, Table S22; `protcompass/erasure/ab_fixed_head/`). A head fitted once on the intact representation is
-  scored on erased inputs. The fixed-head rule names three pairs: burial and packing on fluorescence (+0.055, 34 of 34
+  scored on erased inputs. The fixed-head rule selects three pairs: burial and packing on fluorescence (+0.055, 34 of 34
   encoders), composition on fluorescence (+0.034, 27 of 32) and composition on solubility (+0.022, 30 of 32).
   Composition on stability has a positive mean (+0.049) but is positive on 22 of 32 encoders (Holm p = 0.20).
 - **Stability composition decomposition** (SI Section S4.7, Table S24; `protcompass/erasure/ab_stability_decomp/`). The composition descriptor is
-  split exactly into the parent background and the substitution vector. The repair is carried by the parent
+  split exactly into the parent background and the substitution vector. Restoration is carried by the parent
   background (+0.088 on 31 of 32 encoders and 20 of 20 families with the wild-type and mutant residues and the site
-  environment in every arm); the substitution vector repairs nothing (+0.003 with the released competitors, +0.002
+  environment in every arm); the substitution vector restores nothing (+0.003 with the released competitors, +0.002
   with the larger set).
 
 ## Repository layout
@@ -340,17 +323,14 @@ changed line. The `.sha256` files are the checksums recorded before scoring and 
 | `protcompass/src/` | encoder wrappers imported by the extraction harness (`from src.models import get_encoder`) |
 | `protcompass/probing_data/` | probing label builder, dataset reader, splits, schema |
 | `protcompass/probing_results*/`, `protcompass/symmetric/` | probing scores of encoders and floors, and the floor comparison |
-| `protcompass/erasure/` | erasure and add-back grids, rules, controls |
+| `protcompass/erasure/` | erasure and restoration grids, rules, controls |
 | `protcompass/confirmation*/`, `protcompass/prereg/` | confirmation cohorts, frozen hypotheses and decisions |
 | `protcompass/contact_task/`, `protcompass/masif_site/` | residue-pair and residue-level tasks |
-| `protcompass/atlas/` | latent-space atlas summary |
 | `protcompass/qd/leace_check/` | comparison of the eraser with the reference LEACE implementation |
 | `protcompass/qd/gfp_competing/`, `protcompass/qd/stability_competing/` | pre-specifications of the competing-explanation panels on fluorescence and stability |
 | `protcompass/PRESPEC_REDACTIONS.md` | every line of a released pre-specification that differs from the original |
-| `protcompass/audit/` | inputs and results of the withdrawn correlational analysis |
 | `protcompass/paper/generated/` | the LaTeX tables as the scripts emit them; the tables of the manuscript and of its Supporting Information report these numbers in their own layout |
-| `protcompass/paper/figures/` | the scripts of the earlier figure layout write here |
-| `figures/` | the figures of the manuscript (written by `protcompass/scripts/make_figures_unified.py`) and the other figures shown in this README |
+| `figures/` | Figure 1, Figures 2 to 4 and SI Figure S1 of the manuscript (the last four written by `protcompass/scripts/make_figures_unified.py`), and the logo of this README |
 | `src/`, `scripts/`, `downstream_tasks/`, `reproduction_package/`, `environment.yml` | earlier version (see [Earlier version](#earlier-version)) |
 
 All paths inside the released code are relative to one root, read from the environment variable `PROTCOMPASS_ROOT`.
@@ -394,7 +374,6 @@ benchmark; the manuscript does not use them.
 | `confirmation/`, `confirmation2/` | the two CATH 4.4 probing cohorts (`labels_v44.h5`, `cohort_manifest.csv`, embeddings) | 3.7 GB, 2.6 GB |
 | `confirmation_downstream/` | held-out downstream proteins (cohort lists and embeddings) | 0.62 GB |
 | `masif_site/` | residue-level interface task (`labels.h5`, exclusions, summary, embeddings) | 23.5 GB |
-| `atlas/data_v4/*.json` | latent-space atlas data, including `atlas.json` | 0.06 GB |
 | `checkpoints/<encoder>/<file>` | pretrained checkpoints of six structure encoders (see [Model weights](#model-weights)) | 0.16 GB |
 
 **Structures.** The manifests give the structure file each row was extracted from (`structure_path`). The
@@ -459,10 +438,8 @@ the ProteinMPNN and PottsMPNN classes from clones under `protcompass/external_re
 of the `esm` package, and TorchDrug's GearNet-Edge with its graph construction (3,072-dimensional output, the six
 layers concatenated). Until 2026-11-19 these seven encoders ran through wrappers in `protcompass/src/` that loaded the
 same weights but did not reproduce the released computation; their embeddings and the probing, downstream and residue-task
-analyses, and the erasure, repair and held-out downstream analyses, were recomputed (`protcompass/ENVIRONMENT.md`). The
-files of the first screening version of the erasure analysis (`protcompass/erasure/parts/erasure_conditional_*.csv`,
-`erasure_results_*.csv`, `erasure/erasure_partial.csv`), which the manuscript does not use, were recomputed for these
-seven encoders as well. The randomly initialised GearNet remains the 512-dimensional relational
+analyses, and the erasure, restoration and held-out downstream analyses, were recomputed (`protcompass/ENVIRONMENT.md`). The
+randomly initialised GearNet remains the 512-dimensional relational
 graph network of `protcompass/src/`.
 
 The sequence and multimodal models (ESM-1b, ESM2, ProtBert, ProtT5, Ankh, ProstT5, SaProt, FoldVision) load from the
@@ -483,7 +460,7 @@ the code reads `protcompass/esm3-sm-open-v1/data/weights/esm3_sm_open_v1.pth`.
   (CUDA 13.0), transformers 4.46.3, on an NVIDIA RTX 5090.
 - Four SaProt embedding sets of the modality ablation were computed on a second GPU machine with a CUDA 12.8 build of
   PyTorch 2.11 (2.11.0+cu128) and the same NumPy, SciPy, scikit-learn, pandas and transformers versions; they agree with
-  a local recomputation to a relative 3.3e-7. Part of the repair-grid shards also ran on a second machine; see
+  a local recomputation to a relative 3.3e-7. Part of the restoration-grid shards also ran on a second machine; see
   `ENVIRONMENT.md` for the affected outputs.
 - The original runs put a local pip install of sentencepiece 0.2.2 on `PYTHONPATH`; install `sentencepiece==0.2.2`
   instead.
@@ -506,7 +483,7 @@ git clone <this repository> ProtCompass && cd ProtCompass/protcompass
 python scripts/emit_downstream_table.py scores          # full downstream table (34 x 10; SI Table S16)
 python scripts/emit_latex_tables.py downstream-reference # composition-and-length reference (SI Table S10)
 python scripts/downstream_reference_variants.py --latex  # reference variants (SI Table S10, panel b)
-# repair rule over the 60 task-property pairs (SI Table S21 lists the seven pairs it names)
+# restoration rule over the 60 task-property pairs (SI Table S21 lists the seven pairs it selects)
 python scripts/named_pair_verdicts.py --tag full --latex \
     --src erasure/named_pairs_full erasure/named_pairs_full_remote erasure/named_pairs_full_remote_partial
 # probing counts by label group (Table 1)
@@ -514,12 +491,6 @@ python scripts/headline_reanalysis.py --latex /tmp/headline.tex --latex-atoms /t
 
 # Figures 2 to 4 and Supplementary Fig. S1 as in the manuscript, written to figures/
 python scripts/make_figures_unified.py
-
-# The same figures in an earlier layout, written to protcompass/paper/figures/
-python scripts/make_figures_paper.py        # Figures 3 and 4 (also an older Figure 2 layout)
-python scripts/make_figure2_symmetric.py    # Figure 2; run after make_figures_paper.py
-python scripts/make_figure2_radars_sixfloors.py
-python paper/scripts/plot_residue_rankings.py
 ```
 
 Scripts that fit probes, extract embeddings or run the erasure grids need the embeddings, structures and labels from
@@ -541,10 +512,10 @@ rows. A "Text" row is a statement in the text whose numbers come from the listed
 | Where in the manuscript | Table, figure or statement | Script(s) | Result file(s) | Location |
 |---|---|---|---|---|
 | Introduction | Figure 1: Overview of ProtCompass and its evaluation framework | – | `figures/Figure1.png` | repo |
-| Results, "Input References Reveal What Structural Probes Measure" | Figure 2: Structural probing performance of protein encoders and input references | `scripts/make_figures_unified.py`, `scripts/make_figure2_symmetric.py`, `scripts/make_panels_original_style.py` | `symmetric/results_superfamily/by_source/*.csv`, `extract/encoder_input_audit.csv`, `probing_results/floor_assignment.csv`, `symmetric/figure2_symmetric_values.csv`, `figures/Figure2.png` | repo |
-| Results, "Input References Reveal What Structural Probes Measure" | Table 1: Structural probing compared with input references | `scripts/symmetric_run.py`, `scripts/symmetric_decide.py`, `scripts/headline_reanalysis.py` | `symmetric/cells_superfamily.csv`, `symmetric/counts_superfamily.csv`, `symmetric/cells_topology.csv`, `symmetric/counts_topology.csv`, `symmetric/headline_reanalysis.json`, `symmetric/hypotheses_superfamily.json` | repo |
+| Results, "Structural Probe Scores Depend on the Encoder's Input" | Figure 2: Structural probing performance of protein encoders and input references | `scripts/make_figures_unified.py`, `scripts/make_figure2_symmetric.py`, `scripts/make_panels_original_style.py` | `symmetric/results_superfamily/by_source/*.csv`, `extract/encoder_input_audit.csv`, `probing_results/floor_assignment.csv`, `symmetric/figure2_symmetric_values.csv`, `figures/Figure2.png` | repo |
+| Results, "Structural Probe Scores Depend on the Encoder's Input" | Table 1: Structural probing performance relative to input floors | `scripts/symmetric_run.py`, `scripts/symmetric_decide.py`, `scripts/headline_reanalysis.py` | `symmetric/cells_superfamily.csv`, `symmetric/counts_superfamily.csv`, `symmetric/cells_topology.csv`, `symmetric/counts_topology.csv`, `symmetric/headline_reanalysis.json`, `symmetric/hypotheses_superfamily.json` | repo |
 | Results, "Sequence References Reveal Task-Dependent Predictive Value" | Figure 3: Downstream predictive performance of 34 protein encoders across ten biological tasks | `scripts/make_figures_unified.py`, `scripts/make_panels_original_style.py`, `extract/score2.py` | `extract/scores2_wide.csv`, `extract/scores2_selected.csv`, `extract/encoder_input_audit.csv`, `figures/Figure3.png` | repo |
-| Results, "Controlled Erasure and Repair Link Parent Protein Composition to Stability Prediction" | Figure 4: Property erasure and selective repair across ten biological prediction tasks | `scripts/make_figures_unified.py`, `scripts/exclusion_bounds.py`, `scripts/named_pair_verdicts.py`, `scripts/erasure_v2.py`, `scripts/addback_named_pairs.py` | `erasure/parts/erasure_v2_*.csv`, `erasure/parts/erasure_control_*.csv`, `erasure/named_pair_verdicts_full.csv`, `erasure/named_pair_cells_full.csv`, `figures/Figure4.png` | repo |
+| Results, "Controlled Erasure and Restoration Link Parent Protein Composition to Stability Prediction" | Figure 4: Property erasure and selective restoration across ten biological prediction tasks | `scripts/make_figures_unified.py`, `scripts/exclusion_bounds.py`, `scripts/named_pair_verdicts.py`, `scripts/erasure_v2.py`, `scripts/addback_named_pairs.py` | `erasure/parts/erasure_v2_*.csv`, `erasure/parts/erasure_control_*.csv`, `erasure/named_pair_verdicts_full.csv`, `erasure/named_pair_cells_full.csv`, `figures/Figure4.png` | repo |
 
 **SI Section S1: Encoder Panel and Input Audit**
 
@@ -563,7 +534,7 @@ rows. A "Text" row is a statement in the text whose numbers come from the listed
 | S2.1 | Text: Probe pipeline protocol | `scripts/run_probing_suite.py`, `scripts/probing_io.py` | `probing_results/protocol.json` | repo |
 | S2.1 | Table S3: Probing labels included in the matched-floor analysis | `probing_data/make_probing_data.py` | `probing_data/schema.md` | repo |
 | S2.1 | Text: B-factor label definition (Table S3) | `probing_data/make_probing_data.py` | – | script only |
-| S2.2 | Table S4: Non-learned references used in structural probing | `scripts/emit_floor_definitions.py`, `scripts/precompute_floor_protein_features.py` | `probing_results/by_source/ref_*.csv`, `paper/generated/floor_definitions.tex` | repo |
+| S2.2 | Table S4: Input references used in structural probing | `scripts/emit_floor_definitions.py`, `scripts/precompute_floor_protein_features.py` | `probing_results/by_source/ref_*.csv`, `paper/generated/floor_definitions.tex` | repo |
 | S2.3 | Table S5: Sensitivity of point-estimate floor counts to eligibility and reference selection | `scripts/floor_rules.py`, `scripts/floor_rules_readout_bound.py` | `probing_results/floor_rules_counts.csv`, `probing_results/floor_rules_cells.csv`, `probing_results/floor_rules_readout_bound.csv` | repo |
 | S2.4 | Text: Numerical check of the determined labels | `scripts/check_label_determinacy.py`, `scripts/emit_label_determinacy.py` | `probing_results/label_determinacy.csv`, `probing_data/labels.h5` | repo; Hugging Face |
 | S2.4 | Text: Numerical check of the determined labels | `scripts/check_label_determinacy.py`, `scripts/emit_label_determinacy.py` | `probing_results/label_determinacy.csv`, `paper/generated/label_determinacy.tex` | repo |
@@ -571,13 +542,13 @@ rows. A "Text" row is a statement in the text whose numbers come from the listed
 | S2.5 | Table S6: Confidence-qualified gaps on determined labels | `scripts/symmetric_run.py`, `scripts/symmetric_decide.py`, `scripts/symmetric_latex.py` | `symmetric/cells_superfamily.csv`, `symmetric/counts_superfamily.csv`, `paper/generated/symmetric_counts.tex` | repo |
 | S2.5 | Text: Counts by label and encoder | `probing_data/make_probing_data.py`, `extract/atom_audit.py` | `symmetric/cells_superfamily.csv`, `extract/encoder_atom_audit.csv`, `paper/generated/encoder_inventory.tex` | repo |
 | S2.5; Table 1 | Text: Counts on the nine determined labels no floor contains and on the four labels with weaker floors | `scripts/headline_reanalysis.py` | `symmetric/headline_counts_by_saturation.csv`, `symmetric/gap_regression.csv`, `symmetric/undetermined_without_esm3.csv`, `symmetric/headline_reanalysis.json`, `paper/generated/headline_atoms.tex`, `paper/generated/headline_reanalysis.tex` | repo |
-| S2.6 | Text: Pretraining within an architecture (the table and the figure are released here) | `scripts/ab_train_pairs.py`, `scripts/ab_train_pairs_report.py` | `symmetric/ab_train_pairs/probing_cells.csv`, `symmetric/ab_train_pairs/probing_summary.csv`, `symmetric/ab_train_pairs/downstream.csv`, `symmetric/ab_train_pairs/downstream_summary.csv`, `symmetric/ab_train_pairs/PRESPEC.md`, `symmetric/ab_train_pairs/PRESPEC.sha256`, `symmetric/ab_train_pairs/train_pairs.tex`, `symmetric/ab_train_pairs/train_pairs_matrix.tex`, `symmetric/ab_train_pairs/train_pairs_downstream.tex`, `paper/generated/train_pairs.tex`, `figures/train_pairs.png` | repo; partly working notes (not released) |
+| S2.6 | Text: Pretraining within an architecture | `scripts/ab_train_pairs.py`, `scripts/ab_train_pairs_report.py` | `symmetric/ab_train_pairs/probing_cells.csv`, `symmetric/ab_train_pairs/probing_summary.csv`, `symmetric/ab_train_pairs/downstream.csv`, `symmetric/ab_train_pairs/downstream_summary.csv`, `symmetric/ab_train_pairs/PRESPEC.md`, `symmetric/ab_train_pairs/PRESPEC.sha256`, `symmetric/ab_train_pairs/train_pairs.tex`, `paper/generated/train_pairs.tex` | repo; partly working notes (not released) |
 | S2.6 | Text: Retaining equivariant vector directions | `scripts/vframe_compare.py`, `extract/extract_vector_frame.py` | `symmetric/vframe_superfamily.csv` | repo |
 | S2.6 | Text: Equalizing dimensionality (every source projected to 116 dimensions) | `scripts/emit_matched_capacity_table.py` | `probing_results/by_source_k116/*.csv`, `probing_results/floor_assignment.csv`, `paper/generated/matched_capacity.tex` | repo |
 | S2.6 | Text: Control-task selectivity on DSSP-3 | `scripts/symmetric_decide.py`, `scripts/symmetric_latex.py` | `symmetric/selectivity_superfamily.csv`, `paper/generated/symmetric_selectivity.tex` | repo |
 | S2.6, S2.7 | Table S7: Fold-architecture balanced accuracy on eleven shared CATH architectures; Text: sequence-alignment reference | `scripts/emit_latex_tables.py`, `scripts/architecture_all_floors.py`, `scripts/architecture_alignment_floor.py`, `scripts/sequence_alignment_floor.py`, `scripts/pairhist_floor.py` | `probing_results/architecture_all_floors.csv`, `probing_results/architecture_strong_floors_*.csv`, `probing_results/sequence_alignment_floor.csv`, `paper/generated/strong_floors.tex` | repo |
 
-**SI Section S3: Downstream Prediction and Sequence Baselines**
+**SI Section S3: Downstream Prediction and the Composition Reference**
 
 | Where in the manuscript | Table, figure or statement | Script(s) | Result file(s) | Location |
 |---|---|---|---|---|
@@ -600,37 +571,37 @@ rows. A "Text" row is a statement in the text whose numbers come from the listed
 | S3.5, S3.6 | Tables S13 and S14 (as above): representations projected to 116 dimensions | `scripts/fixed_dim_report.py`, `extract/score2_fixed_dim.py` | `extract/score_fixed_dim/*.csv`, `paper/generated/fixed_dim.tex` | repo |
 | S3.5 | Text: Group gap (all encoders) | `scripts/emit_latex_tables.py`, `scripts/group_controls.py` | `extract/scores2_wide.csv`, `extract/encoder_input_audit.csv`, `paper/generated/group_controls.tex` | repo |
 | S3.5 | Text: Large pretrained encoders | `scripts/group_controls.py`, `scripts/fixed_dim_report.py`, `scripts/headline_reanalysis.py` | `symmetric/headline_reanalysis.json`, `extract/scores2_wide.csv` | repo |
-| S3.6 | Table S15: Sequence-only minus coordinate-reading group score gap at different training-set sizes | `scripts/emit_latex_tables.py`, `scripts/train_size_sweep.py`, `scripts/run_train_size_sweep.sh` | `extract/score_parts/scores2_long_*.csv`, `paper/generated/train_size.tex` | repo |
+| S3.6 | Table S15: Sequence-only minus coordinate-reading group score difference at different training-set sizes | `scripts/emit_latex_tables.py`, `scripts/train_size_sweep.py`, `scripts/run_train_size_sweep.sh` | `extract/score_parts/scores2_long_*.csv`, `paper/generated/train_size.tex` | repo |
 | S3.7 | Table S16: Full downstream benchmark; Table S17: Seed standard deviations for the complete downstream matrix | `scripts/emit_downstream_table.py` | `extract/scores2_wide.csv`, `extract/scores2_selected.csv`, `extract/scores2_missing.csv`, `extract/encoder_input_audit.csv`, `paper/generated/downstream_full.tex`, `paper/generated/downstream_full_sd.tex` | repo |
 | S3.7 | Text: PPI affinity noise | – | `extract/scores2_selected.csv`, `extract/scores2_wide.csv`, `extract/scores2_long.csv` | repo |
-| S3.7 | Text: Downstream seed variability | `scripts/make_uncertainty_figures.py` | `extract/scores2_selected.csv`, `extract/scores2_wide.csv`, `extract/scores2_missing.csv`, `extract/scores2_long.csv` | repo |
+| S3.7 | Text: Downstream seed variability | `scripts/emit_downstream_table.py sd` | `extract/scores2_selected.csv`, `extract/scores2_long.csv`, `paper/generated/downstream_full_sd.tex` | repo |
 
-**SI Section S4: Property Erasure, Matched Controls, and Selective Repair**
+**SI Section S4: Property Erasure, Matched Controls, and Selective Restoration**
 
 | Where in the manuscript | Table, figure or statement | Script(s) | Result file(s) | Location |
 |---|---|---|---|---|
-| S4.2 | Table S18: Synthetic positive controls for the sham-referenced erasure effect | `scripts/emit_latex_tables.py`, `scripts/erasure_positive_control.py` | `erasure/positive_control.csv`, `erasure/positive_control_verdict.csv`, `paper/generated/positive_control.tex` | repo |
+| S4.2 | Table S18: Synthetic positive controls for the sham-referenced conditional erasure effect | `scripts/emit_latex_tables.py`, `scripts/erasure_positive_control.py` | `erasure/positive_control.csv`, `erasure/positive_control_verdict.csv`, `paper/generated/positive_control.tex` | repo |
 | S4.2 | Text: Nonlinear synthetic outcome | `scripts/emit_latex_tables.py`, `scripts/erasure_positive_control.py` | `erasure/positive_control_nonlinear.csv`, `erasure/positive_control_nonlinear_verdict.csv`, `paper/generated/nonlinear_control.tex` | repo |
 | S4.2 | Table S19: Property recoverability before and after LEACE | `scripts/emit_latex_tables.py`, `scripts/recoverability_check.py` | `erasure/recoverability_check.csv`, `paper/generated/recoverability.tex` | repo |
 | S4.2 | Text: Eraser against the reference LEACE implementation | `qd/leace_check/leace_check.py`, `qd/leace_check/basis_panel.py`, `qd/leace_check/exact_panel.py`, `qd/leace_check/identity_check.py`, `qd/leace_check/summarize.py`, `qd/leace_check/floor_test.py` | `qd/leace_check/results.csv`, `qd/leace_check/results_basis.csv`, `qd/leace_check/results_basis_panel.csv`, `qd/leace_check/results_exact_panel.csv`, `qd/leace_check/identity_check.csv` | repo |
 | S4.3 | Text: Sham variance audit | `scripts/sham_variance_audit.py`, `scripts/panel.py` | `erasure/sham_variance_audit.csv`, `erasure/sham_variance_audit_b.csv`, `erasure/sham_variance_audit__dmasif.csv`, `erasure/sham_variance_audit_b__dmasif.csv` | repo |
 | S4.3 | Text: Variance match of the control | `scripts/sham_variance_audit.py`, `scripts/named_pair_verdicts.py` | `erasure/sham_variance_audit.csv`, `erasure/sham_variance_audit_b.csv`, `erasure/sham_variance_audit__dmasif.csv`, `erasure/sham_variance_audit_b__dmasif.csv`, `erasure/named_pair_cells_full.csv`, `erasure/named_pair_cells.csv` | repo |
-| S4.3 | Table S20: Effects of nine task-property candidates against the sham and the variance-matched control | `scripts/erasure.py`, `scripts/addback_named_pairs.py`, `scripts/common_struct.py` | `erasure/concepts/fluorescence.npz`, `erasure/concepts/ppi_affinity.npz`, `extract/manifest/fluorescence.csv`, `extract/pairs/ppi_affinity_pairs.csv` | repo; Hugging Face |
+| S4.3 | Table S20: Effects of nine leading task-property candidates against the sham control and variance-matched control | `scripts/erasure.py`, `scripts/addback_named_pairs.py`, `scripts/common_struct.py` | `erasure/concepts/fluorescence.npz`, `erasure/concepts/ppi_affinity.npz`, `extract/manifest/fluorescence.csv`, `extract/pairs/ppi_affinity_pairs.csv` | repo; Hugging Face |
 | S4.3 | Table S20 (as above) | – | `erasure/sham_variance_audit.csv`, `erasure/sham_variance_audit_b.csv`, `erasure/sham_variance_audit__dmasif.csv`, `erasure/sham_variance_audit_b__dmasif.csv`, `erasure/named_pair_cells_full.csv` | repo |
 | S4.3 | Table S20 (as above) | `scripts/matched_null_stage1_report.py`, `scripts/erasure_v2.py`, `scripts/addback_named_pairs.py` | `erasure/matched_null_stage1.csv`, `erasure/named_pair_verdicts_full.csv`, `extract/scores2_selected.csv`, `extract/scores2_long.csv`, `erasure/parts_matched/*.csv`, `paper/generated/matched_null_stage1.tex` | repo |
-| S4.4 | Table S21: The seven pairs meeting the selective-repair rule (the released tables list all 60 pairs) | – | `paper/generated/named_pairs_full.tex`, `paper/generated/bighead_holdout.tex` | repo |
+| S4.4 | Table S21: All seven pairs meeting the full-grid restoration rule (the released tables list all 60 pairs) | – | `paper/generated/named_pairs_full.tex`, `paper/generated/bighead_holdout.tex` | repo |
 | S4.4 | Table S21 (as above) | `scripts/named_pair_verdicts.py`, `scripts/addback_named_pairs.py`, `scripts/emit_named_pairs_with_families.py`, `scripts/family_weighted_repair.py` | `erasure/named_pairs_full/*.csv`, `erasure/named_pairs_full_remote/*.csv`, `erasure/named_pairs_full_remote_partial/*.csv`, `erasure/named_pair_cells_full.csv`, `erasure/named_pair_verdicts_full.csv`, `paper/generated/named_pairs_full.tex`, `erasure/named_pairs_full_families.tex`, `paper/generated/named_pairs_full_families.tex`, `erasure/family_weighted_repair_full.csv` | repo |
-| S4.4 | Text: Permuted-descriptor control of the repair | `scripts/repair_permuted_null.py` | `erasure/repair_permuted_null_full.csv`, `erasure/repair_permuted_null_pairs_full.csv` | repo |
-| S4.4 | Text: Calibration of the repair rule on synthetic outcomes | `scripts/matched_null_calibration.py`, `scripts/matched_null_calibration_report.py` | `erasure/calibration/*.csv`, `erasure/matched_null_calibration_cells.csv`, `erasure/matched_null_calibration_rules.csv`, `erasure/matched_null_calibration_summary.csv`, `paper/generated/calibration.tex` | repo |
+| S4.4 | Text: Permuted-descriptor control of restoration | `scripts/repair_permuted_null.py` | `erasure/repair_permuted_null_full.csv`, `erasure/repair_permuted_null_pairs_full.csv` | repo |
+| S4.4 | Text: Calibration of the restoration rule on synthetic outcomes | `scripts/matched_null_calibration.py`, `scripts/matched_null_calibration_report.py` | `erasure/calibration/*.csv`, `erasure/matched_null_calibration_cells.csv`, `erasure/matched_null_calibration_rules.csv`, `erasure/matched_null_calibration_summary.csv`, `paper/generated/calibration.tex` | repo |
 | S4.4 | Text: Six-encoder add-back study of composition | `scripts/emit_addback_table.py`, `scripts/addback_rescue.py`, `scripts/addback_matched_summary.py` | `erasure/addback_rescue.csv`, `erasure/addback_rescue_matched.csv`, `erasure/addback_rescue_matched_summary.csv`, `paper/generated/addback.tex` | repo |
-| S4.5 | Table S22: Fixed-head erasure effects compared with the retrained selective-repair results | `scripts/ab_fixed_head.py`, `scripts/ab_fixed_head_summary.py` | `erasure/ab_fixed_head/summary.csv`, `erasure/ab_fixed_head/cells.csv`, `erasure/ab_fixed_head/projection_check.txt`, `erasure/ab_fixed_head/PRESPEC.md`, `erasure/ab_fixed_head/PRESPEC.sha256`, `erasure/ab_fixed_head/fixed_head.tex`, `paper/generated/fixed_head.tex` | repo; partly working notes (not released) |
+| S4.5 | Table S22: Selected fixed-head erasure effects compared with the retrained selective-restoration results | `scripts/ab_fixed_head.py`, `scripts/ab_fixed_head_summary.py` | `erasure/ab_fixed_head/summary.csv`, `erasure/ab_fixed_head/cells.csv`, `erasure/ab_fixed_head/projection_check.txt`, `erasure/ab_fixed_head/PRESPEC.md`, `erasure/ab_fixed_head/PRESPEC.sha256`, `erasure/ab_fixed_head/fixed_head.tex`, `paper/generated/fixed_head.tex` | repo; partly working notes (not released) |
 | S4.6 | Text: Fluorescence competing explanations | `scripts/gfp_competing.py`, `scripts/gfp_competing_groups.py`, `scripts/gfp_competing_report.py` | `erasure/gfp_competing/verdicts.csv`, `erasure/gfp_competing/cells_summary.csv`, `erasure/gfp_competing/covariates.csv`, `qd/gfp_competing/PRESPEC.md` | repo |
-| S4.6 | Table S23: Selective repair on PPI affinity with chain-disjoint cross-validation | `scripts/ppi_repair_cv.py`, `scripts/ppi_repair_cv_report.py` | `erasure/ppi_cv*/*.csv`, `erasure/ppi_repair_cv_all_summary.csv`, `erasure/ppi_repair_cv_random_summary.csv`, `paper/generated/ppi_repair_cv_all.tex` | repo |
+| S4.6 | Table S23: Selective restoration on PPI affinity with chain-disjoint cross-validation | `scripts/ppi_repair_cv.py`, `scripts/ppi_repair_cv_report.py` | `erasure/ppi_cv*/*.csv`, `erasure/ppi_repair_cv_all_summary.csv`, `erasure/ppi_repair_cv_random_summary.csv`, `paper/generated/ppi_repair_cv_all.tex` | repo |
 | S4.7 | Text: Stability competing explanations | `scripts/stability_competing.py` | `erasure/stability_competing/verdicts.csv`, `erasure/stability_competing/cells_summary.csv`, `erasure/stability_competing/rerun_vs_released.csv`, `qd/stability_competing/PRESPEC.md` | repo |
-| S4.7 | Table S24: Decomposition of stability-composition repair | `scripts/ab_stability_decomp.py`, `scripts/ab_stability_decomp_v2.py`, `scripts/ab_stability_decomp_v2_shard.py` | `erasure/ab_stability_decomp/v2_verdicts.csv`, `erasure/ab_stability_decomp/no_representation.csv`, `erasure/ab_stability_decomp/parent_contrasts.csv`, `erasure/ab_stability_decomp/PRESPEC.md`, `erasure/ab_stability_decomp/PRESPEC.sha256`, `erasure/ab_stability_decomp/PRESPEC_addendum.md`, `erasure/ab_stability_decomp/PRESPEC_addendum.sha256` | repo; partly working notes (not released) |
-| S4.8 | Text: Repair rule with task-dependent thresholds, well-matched cells and one vote per architecture family | `scripts/naming_sensitivity.py` | `erasure/naming_sensitivity.csv`, `erasure/exclusion_decisions.csv`, `erasure/named_pair_cells_full.csv`, `erasure/family_weighted_repair_full.csv`, `paper/generated/naming_sensitivity.tex` | repo |
-| S4.8 | Text: Repair with an MLP head | `scripts/named_pair_verdicts.py`, `scripts/mlp_repair_summary.py` | `erasure/named_pair_mlp_summary.csv`, `erasure/named_pair_verdicts_mlp.csv` | repo |
-| S4.8 | Table S25: Stability-composition repair under linear and nonlinear readouts and interventions | `scripts/stability_nonlinear_summary.py`, `scripts/addback_kernel.py` | `erasure/stability_nonlinear.csv`, `erasure/stability_nonlinear_cells.csv`, `erasure/named_pairs_kernel/recoverability.csv`, `paper/generated/stability_nonlinear.tex` | repo |
+| S4.7 | Table S24: Decomposition of stability-composition restoration | `scripts/ab_stability_decomp.py`, `scripts/ab_stability_decomp_v2.py`, `scripts/ab_stability_decomp_v2_shard.py` | `erasure/ab_stability_decomp/v2_verdicts.csv`, `erasure/ab_stability_decomp/no_representation.csv`, `erasure/ab_stability_decomp/parent_contrasts.csv`, `erasure/ab_stability_decomp/PRESPEC.md`, `erasure/ab_stability_decomp/PRESPEC.sha256`, `erasure/ab_stability_decomp/PRESPEC_addendum.md`, `erasure/ab_stability_decomp/PRESPEC_addendum.sha256` | repo; partly working notes (not released) |
+| S4.8 | Text: Restoration rule with task-dependent thresholds, well-matched cells and one vote per architecture family | `scripts/naming_sensitivity.py` | `erasure/naming_sensitivity.csv`, `erasure/exclusion_decisions.csv`, `erasure/named_pair_cells_full.csv`, `erasure/family_weighted_repair_full.csv`, `paper/generated/naming_sensitivity.tex` | repo |
+| S4.8 | Text: Restoration with a two-layer prediction head | `scripts/named_pair_verdicts.py`, `scripts/mlp_repair_summary.py` | `erasure/named_pair_mlp_summary.csv`, `erasure/named_pair_verdicts_mlp.csv` | repo |
+| S4.8 | Table S25: Stability-composition restoration under linear and nonlinear prediction heads and interventions | `scripts/stability_nonlinear_summary.py`, `scripts/addback_kernel.py` | `erasure/stability_nonlinear.csv`, `erasure/stability_nonlinear_cells.csv`, `erasure/named_pairs_kernel/recoverability.csv`, `paper/generated/stability_nonlinear.tex` | repo |
 | S4.8 | Text: Each task as a detection, a bound or an abstention | `scripts/exclusion_decisions.py` | `erasure/exclusion_decisions.csv`, `erasure/exclusion_decisions_per_property.csv`, `paper/generated/exclusion_decisions.tex` | repo |
 | S4.8 | Text: Rank ladder (EC, remote homology) | `scripts/erasure_v2.py`, `scripts/exclusion_bounds.py` | `erasure/parts/erasure_control_*.csv`, `erasure/parts/erasure_control_ladder_*.csv`, `erasure/exclusion_bounds.csv` | repo |
 | S4.8 | Text: Erasure controls and naming sensitivity | `scripts/exclusion_bounds.py`, `scripts/causal_demand_v2.py`, `scripts/sweep_status.py`, `scripts/finalize_snapshot.sh`, `scripts/erasure_v2.py` | `erasure/exclusion_bounds.csv`, `erasure/causal_demand_v2_report.txt`, `erasure/SNAPSHOT_COVERAGE.txt`, `erasure/parts/erasure_v2_*.csv`, `erasure/causal_demand_v2.csv` | repo |
@@ -639,88 +610,43 @@ rows. A "Text" row is a statement in the text whose numbers come from the listed
 
 | Where in the manuscript | Table, figure or statement | Script(s) | Result file(s) | Location |
 |---|---|---|---|---|
-| S5 | Table S26: Independent confirmation studies and the scope of their frozen tests | – | `symmetric/hypotheses_topology.json`, `confirmation/confirmation_verdicts.json`, `confirmation2/verdicts.json`, `prereg/decision.json`, `prereg/decision_cohortB.json`, `confirmation_downstream/holdout_verdicts.json` | repo |
-| S5.1 | Table S27: Predictions frozen for the CATH 4.3 topology-disjoint evaluation | `scripts/symmetric_decide.py` | `symmetric/cells_topology.csv`, `extract/encoder_input_audit.csv` | repo |
+| S5 | Table S26: Independent confirmation studies and the scope of their prespecified tests | – | `symmetric/hypotheses_topology.json`, `confirmation/confirmation_verdicts.json`, `confirmation2/verdicts.json`, `prereg/decision.json`, `prereg/decision_cohortB.json`, `confirmation_downstream/holdout_verdicts.json` | repo |
+| S5.1 | Table S27: Predictions fixed for the CATH 4.3 topology-disjoint evaluation | `scripts/symmetric_decide.py` | `symmetric/cells_topology.csv`, `extract/encoder_input_audit.csv` | repo |
 | S5.1 | Table S27 (as above) | `scripts/symmetric_decide.py`, `scripts/vframe_compare.py`, `scripts/symmetric_freeze.py`, `scripts/symmetric_latex.py` | `symmetric/cells_topology.csv`, `symmetric/counts_topology.csv`, `symmetric/hypotheses_topology.json`, `symmetric/selectivity_topology.csv`, `symmetric/vframe_topology.csv`, `symmetric/freeze_topology.json`, `symmetric/freeze_topology.sha256.json`, `paper/generated/symmetric_hypotheses.tex` | repo |
-| S5.2 | Table S28: Frozen probing hypotheses for the two CATH 4.4 cohorts | `scripts/confirmation_novelty.py` | `confirmation/novelty/novelty_verdicts.csv`, `confirmation/novelty/novelty_cells.csv` | repo |
+| S5.2 | Table S28: Prespecified probing hypotheses for the two CATH 4.4 cohorts | `scripts/confirmation_novelty.py` | `confirmation/novelty/novelty_verdicts.csv`, `confirmation/novelty/novelty_cells.csv` | repo |
 | S5.2 | Table S28 (as above) | `scripts/confirmation_report.py`, `scripts/confirmation_freeze.py`, `scripts/confirmation_build_labels.py`, `scripts/confirmation_merge.py` | `confirmation/confirmation_cells.csv`, `confirmation/confirmation_verdicts.json`, `confirmation/freeze.json`, `confirmation/probing_results/by_source/*.csv`, `paper/generated/confirmation_probing.tex` | repo |
 | S5.2 | Table S28 (as above) | `scripts/emit_cohorts_merged.py`, `scripts/confirmation_report.py`, `scripts/confirmation2_report.py` | `confirmation/confirmation_probing.tex`, `confirmation2/confirmation2_probing.tex`, `confirmation2/confirmation_cohorts.tex`, `paper/generated/confirmation_cohorts.tex` | repo |
 | S5.2 | Table S28 (as above) | `scripts/confirmation2_report.py`, `scripts/confirmation_novelty.py`, `scripts/confirmation2_freeze.py`, `scripts/confirmation2_run.sh` | `confirmation2/cells_current.csv`, `confirmation2/cells_released.csv`, `confirmation2/novelty/novelty_verdicts.csv`, `confirmation2/freeze.json`, `confirmation2/verdicts.json`, `paper/generated/confirmation2_probing.tex` | repo |
-| S5.3 | Table S29: Primary preregistered determinacy test on new residue labels | `scripts/prereg_decide.py`, `scripts/prereg_latex.py`, `scripts/prereg_freeze.py`, `scripts/prereg_labels.py`, `scripts/prereg_floors.py`, `scripts/prereg_run.py`, `scripts/prereg_determinacy.py` | `prereg/decision.json`, `prereg/decision_cohortB.json`, `prereg/units.csv`, `prereg/cells.csv`, `prereg/cells_cohortB.csv`, `prereg/freeze.json`, `prereg/freeze.sha256.json`, `prereg/POST_FREEZE_LOG.md`, `prereg/determinacy_checks.csv`, `paper/generated/prereg_cells.tex` | repo |
-| S5.4 | Table S30: Downstream confirmation under the original frozen hypotheses | – | `extract/manifest/remote_homology.csv` | repo |
+| S5.3 | Table S29: Primary prespecified determinacy test on new residue labels | `scripts/prereg_decide.py`, `scripts/prereg_latex.py`, `scripts/prereg_freeze.py`, `scripts/prereg_labels.py`, `scripts/prereg_floors.py`, `scripts/prereg_run.py`, `scripts/prereg_determinacy.py` | `prereg/decision.json`, `prereg/decision_cohortB.json`, `prereg/units.csv`, `prereg/cells.csv`, `prereg/cells_cohortB.csv`, `prereg/freeze.json`, `prereg/freeze.sha256.json`, `prereg/POST_FREEZE_LOG.md`, `prereg/determinacy_checks.csv`, `paper/generated/prereg_cells.tex` | repo |
+| S5.4 | Table S30: Downstream confirmation under the original prespecified hypotheses | – | `extract/manifest/remote_homology.csv` | repo |
 | S5.4 | Table S30 (as above) | `scripts/holdout_report.py`, `scripts/downstream_holdout_freeze.py`, `scripts/addback_holdout.py`, `scripts/t4_extract_holdout.sh` | `confirmation_downstream/addback_holdout.csv`, `confirmation_downstream/holdout_contrasts.csv`, `confirmation_downstream/holdout_verdicts.json`, `confirmation_downstream/freeze.json`, `confirmation_downstream/cohort_*.csv`, `confirmation_downstream/ids_*.txt`, `paper/generated/confirmation_downstream.tex` | repo |
-| S5.5 | Tables S31 and S32: Held-out erasure effects and composition repair against the sham and the variance-matched control | `scripts/matched_null.py`, `scripts/matched_null_report.py` | `confirmation_downstream/matched_null_summary.csv`, `confirmation_downstream/matched_null_cells.csv` | repo |
+| S5.5 | Table S31: Representation variance removed and confirmation erasure effects; Table S32: Composition restoration on the previously unscored proteins | `scripts/matched_null.py`, `scripts/matched_null_report.py` | `confirmation_downstream/matched_null_summary.csv`, `confirmation_downstream/matched_null_cells.csv` | repo |
 | S5.5 | Tables S31 and S32 (as above) | `scripts/bighead_holdout.py`, `scripts/emit_bighead_table.py` | `extract/manifest/ec_classification.csv`, `extract/manifest/remote_homology.csv`, `confirmation_downstream/bighead_matched/remote_holdout.csv`, `paper/generated/bighead_holdout.tex` | repo; Hugging Face |
-| S5.6 | Table S33: Protein-bootstrap support in the six-encoder held-out study | `scripts/holdout_bootstrap.py` | `confirmation_downstream/holdout_bootstrap_summary.csv`, `confirmation_downstream/holdout_bootstrap.csv`, `confirmation_downstream/holdout_bootstrap_matched_summary.csv`, `confirmation_downstream/predictions/*.npz`, `paper/generated/holdout_bootstrap.tex` | repo; partly not uploaded, regenerated by a script (see Data and embeddings) |
+| S5.6 | Table S33: Protein-bootstrap support in the six-encoder confirmation study | `scripts/holdout_bootstrap.py` | `confirmation_downstream/holdout_bootstrap_summary.csv`, `confirmation_downstream/holdout_bootstrap.csv`, `confirmation_downstream/holdout_bootstrap_matched_summary.csv`, `confirmation_downstream/predictions/*.npz`, `paper/generated/holdout_bootstrap.tex` | repo; partly not uploaded, regenerated by a script (see Data and embeddings) |
 
 **SI Section S6: Residue-Level Prediction and the Limits of Pooled Representations**
 
 | Where in the manuscript | Table, figure or statement | Script(s) | Result file(s) | Location |
 |---|---|---|---|---|
 | S6.1 | Table S34: The two residue-resolved tasks | `scripts/residue_readout_report.py` | `contact_task/contact_group_summary.csv`, `masif_site/masif_group_summary.csv` | repo |
-| S6.3 | Figure S1: Encoder rankings on pooled and residue-level prediction tasks | `scripts/make_figures_unified.py`, `scripts/residue_readout_report.py` | `paper/generated/residue_rankings.csv`, `paper/generated/contact_task.tex`, `paper/generated/masif_task.tex`, `figures/residue_rankings.png` | repo |
+| S6.3 | Figure S1: Encoder rankings on protein-level and residue-level prediction tasks | `scripts/make_figures_unified.py`, `scripts/residue_readout_report.py` | `paper/generated/residue_rankings.csv`, `paper/generated/contact_task.tex`, `paper/generated/masif_task.tex`, `figures/residue_rankings.png` | repo |
 | S6.4 | Text: Interface task construction | `scripts/masif_build_labels.py`, `scripts/masif_write_structures.py`, `scripts/masif_interface_probe.py` | `masif_site/summary.json`, `masif_site/exclusions.csv`, `masif_site/labels.h5` | repo; Hugging Face |
 | S6.6 | Table S35: Complete encoder ranking on the two residue-level tasks | `scripts/t8_contact_task.py`, `scripts/residue_readout_report.py` | `contact_task/contact_auprc.csv`, `contact_task/contact_group_summary.csv`, `contact_task/protocol.json`, `paper/generated/contact_task.tex` | repo |
 | S6.6 | Table S35 (as above) | `scripts/emit_residue_tasks_merged.py`, `scripts/residue_readout_report.py` | `contact_task/contact_auprc.csv`, `masif_site/results/by_source/*.csv`, `contact_task/residue_tasks_merged.tex`, `paper/generated/residue_tasks_merged.tex` | repo |
 | S6.6 | Table S35 (as above); Table S36: Input-derived reference scores on interface-residue prediction | `scripts/masif_interface_probe.py`, `scripts/residue_readout_report.py` | `masif_site/results/by_source/*.csv`, `masif_site/masif_group_summary.csv`, `paper/generated/masif_task.tex` | repo |
 
-**Released analyses that the manuscript does not report**
-
-| Where in the manuscript | Table, figure or statement | Script(s) | Result file(s) | Location |
-|---|---|---|---|---|
-| – | Latent-space atlas: summary table, encoder similarity (debiased linear CKA) on every layer, and the maps of the ten task layers | `scripts/build_atlas_v4.py`, `scripts/make_atlas_figures_paper.py`, `scripts/emit_atlas_summary.py` | `atlas/data_v4/atlas.json`, `atlas/data_v4/summary.json`, `atlas/data/ec_class_names.json`, `paper/generated/atlas_summary.tex`, `figures/atlas/*.png` | repo; Hugging Face |
-| – | Latent-space atlas: neighbourhood purity of each task layer | `scripts/build_atlas_v4.py` | `extract/scores2_wide.csv`, `extract/encoder_input_audit.csv`, `atlas/data_v4/atlas.json` | repo; Hugging Face |
-| – | Seed standard deviation of the three-seed MLP-2 readout across (encoder, probe) cells (figure) | `scripts/uncertainty_stats.py`, `scripts/architecture_seed_interval.py`, `scripts/make_uncertainty_figures.py` | `probing_results/uncertainty_stats.json`, `probing_results/scores_long.csv`, `probing_results/protocol.json`, `probing_results/architecture_seed_interval.csv`, `figures/uncertainty_appendix/IIP/appendix_std_heatmap.png` | repo |
-| – | Withdrawn correlational analysis (14 tasks) | `scripts/iah_eval.py` | `audit/iah_eval_published.csv` | repo |
-| – | Withdrawn correlational analysis (zero as missing) | `scripts/iah_eval.py` | `audit/iah_eval_published_zero_missing.csv` | repo; the earlier manuscript table it parses is not included |
-
-## Additional tables and figures (not in the manuscript)
-
-These tables and figures are not printed in the manuscript or its Supporting Information and are released here only.
-Paths are relative to `protcompass/`, except those that start with `figures/`.
-
-| Item | Files | Script |
-|---|---|---|
-| Random against pretrained pairs: per-probe differences (matrix) | `symmetric/ab_train_pairs/train_pairs_matrix.tex`, `symmetric/ab_train_pairs/probing_cells.csv` | `scripts/ab_train_pairs_report.py` |
-| Random against pretrained pairs: downstream differences | `symmetric/ab_train_pairs/train_pairs_downstream.tex`, `symmetric/ab_train_pairs/downstream.csv` | `scripts/ab_train_pairs_report.py` |
-| Shuffled-3Di control for SaProt, full tables with intervals (downstream tasks and probes) | `extract/ab_modality/table_shuf3di.tex`, `extract/ab_modality/table_shuf3di_probing.tex`, `extract/ab_modality/downstream_deltas_shuf.csv`, `extract/ab_modality/probing_deltas_shuf.csv` (also `paper/generated/modality_shuf3di.tex`, `modality_shuf3di_probing.tex`) | `extract/ab_modality/ab_shuf_latex.py` |
-| Graded discard score (floor minus encoder, per encoder) | `paper/generated/discard.tex`, `probing_results/discard_score.csv` | `scripts/discard_score.py`, `scripts/emit_latex_tables.py discard` |
-| Probing restricted to large pretrained encoders | `paper/generated/probing_restricted.tex`, `probing_results/probing_restricted.csv` | `scripts/probing_restricted.py`, `scripts/emit_latex_tables.py probing-restricted` |
-| Demand restricted to subsets of encoders | `paper/generated/demand_restricted.tex`, `erasure/demand_restricted.csv` | `scripts/demand_restricted.py`, `scripts/emit_latex_tables.py demand-restricted` |
-| Reproducibility of the repair grid across the two machines | `paper/generated/grid_reproducibility.tex`, `erasure/grid_reproducibility.csv` | `scripts/grid_reproducibility.py` |
-| Family-weighted repair over the full 60-pair grid | `paper/generated/family_weighted_repair_full.tex`, `erasure/family_weighted_repair_full.csv` | `scripts/family_weighted_repair.py --tag full` |
-| Does a named demand predict anything the erasure did not measure? (partial-correlation test) | `paper/generated/prediction_test_v2.tex`, `erasure/demand_prediction_test_v2.csv` | `scripts/demand_prediction_test_v2.py` |
-| Encoders against the non-learned floors, per probe | `probing_results/floor_vs_encoders.csv` | `scripts/floor_vs_encoders.py` |
-| The floor comparison under the released rule, read on test (conditional floor) | `paper/generated/conditional_floor.tex`, `probing_results/by_source/*.csv`, `probing_results/floor_assignment.csv` | `scripts/emit_conditional_floor_table.py` |
-| Per-class probing radars against the six sequence floors and all ten floors | `figures/Figure2_radars.png` | `scripts/make_figure2_radars_sixfloors.py` |
-| Mean probe score of every encoder with its seed spread (error bars; sequence, structure and multimodal encoders) | `figures/uncertainty_appendix/IIP/appendix_uncertainty_sequence.png`, `appendix_uncertainty_structure.png`, `appendix_uncertainty_multimodal.png` | `scripts/make_uncertainty_figures.py` |
-| Downstream scores with their seed spread (error bars per class, and the seed standard deviation map) | `figures/uncertainty_appendix/downstream/*.png` | `scripts/make_uncertainty_figures.py` |
-
-Also released: the probing capacity control (`paper/generated/capacity.tex`,
-`probing_results/capacity_control.csv`, `scripts/capacity_control.py`), which the matched-capacity table
-(`paper/generated/matched_capacity.tex`) replaced, and the group controls, fixed-dimension and multiplicity tables as
-separate tables (`paper/generated/group_controls.tex`, `fixed_dim.tex`, `group_controls_multiplicity.tex`), whose
-numbers SI Tables S13 and S14 report.
-
 ## Earlier version
 
 An earlier version of this benchmark was released in this repository. Its directories (`src/`, `scripts/`,
-`downstream_tasks/`, `reproduction_package/`) and `environment.yml` stay in place, and the figure files it used
-(`figures/main.jpg`) are kept. The manuscript uses them only to document why four earlier tasks were excluded
-(SI Sections S3.1 and S6.1; the code concerned is `downstream_tasks/evaluate_tasks.py`, `downstream_tasks/config.py`
-and `downstream_tasks/tasks/load_proteinworkshop.py`). The extraction harness of the manuscript imports an updated copy
+`downstream_tasks/`, `reproduction_package/`) and `environment.yml` stay in place, and the figure file it used
+(`figures/main.jpg`) are kept. The code that assembled the four tasks later excluded (SI Sections S3.1 and S6.1) is
+`downstream_tasks/evaluate_tasks.py`, `downstream_tasks/config.py` and `downstream_tasks/tasks/load_proteinworkshop.py`. The extraction harness of the manuscript imports an updated copy
 of the encoder wrappers from `protcompass/src/`.
 
-The earlier version estimated which information properties a downstream task needs from the correlation, over
-encoders, between probe scores and task scores (the "information alignment" analysis), and ranked encoders for a new
-task from those estimates (the ESP and ESP++ selectors). This analysis is withdrawn and the manuscript does not report
-it. The reasons are the following: the selector chose the neighbour tasks of a held-out
-task with that task's own scores, so the held-out scores entered the prediction; without that selection it reaches a
-median Spearman of 0.674 over the 14 tasks, while two predictors that use no probing information reach 0.690 and
-0.718; the 14 tasks include the four later found unusable as labelled; and a correlation over encoders cannot separate
-what a task needs from what the representations carry, because an encoder that decodes one property well decodes most
-of them well. The manuscript measures property use by intervention (erasure and selective repair). The inputs and outputs of
-that comparison are in `protcompass/audit/` and `protcompass/scripts/iah_eval.py`.
+The earlier version also estimated which information properties a downstream task needs from the correlation, over
+encoders, between probe scores and task scores, and ranked encoders for a new task from those estimates (the ESP and
+ESP++ selectors). This analysis is withdrawn and the manuscript does not report it; the manuscript measures property
+use by intervention (property erasure and selective restoration).
 
 ## License
 

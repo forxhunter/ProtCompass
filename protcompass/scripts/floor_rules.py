@@ -2,7 +2,7 @@
 admissibility matrix the rules rest on.
 
   released     a sequence-only encoder is held to the best sequence floor and a coordinate encoder to the best of all
-               floors, each chosen on the test split (scripts/emit_conditional_floor_table.py; 233 of 245 and 0 of 110)
+               floors, each chosen on the test split (233 of 245 and 0 of 110)
   admissible   each encoder is held only to floors built from inputs it is measured to read: residue identity from
                the released input audit, the atom set from the atom-level audit (extract/encoder_atom_audit.csv), and
                the two multi-atom floors rebuilt from that atom set (scripts/atom_matched_floors.py)

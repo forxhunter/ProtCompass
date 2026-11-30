@@ -1,9 +1,8 @@
 """Official GCPNet (PSR checkpoint), restored with strict=True, loaded once, on the all-atom structure file.
 
-Reason for the patch (found during the atlas re-extraction): the project's
+Reason for the patch: the project's
 gcpnet_worker.py defines its own 44-tensor network; none of the 399 checkpoint tensors match it and strict=False hides that,
-so "gcpnet_pretrained" ran with random weights, rebuilt unseeded in a new subprocess for every protein. The model build below
-follows protcompass/atlas/reextract/extract_gcpnet.py. Output per residue: mean over the residue's heavy atoms of the 100
+so "gcpnet_pretrained" ran with random weights, rebuilt unseeded in a new subprocess for every protein. Output per residue: mean over the residue's heavy atoms of the 100
 scalar channels plus the 16 vector-channel norms after the last interaction layer (invariant, 116 dims).
 Runs in the `gcpnet` conda env; the repository imports itself as `src`, so it must not be mixed with the project's `src`.
 """
