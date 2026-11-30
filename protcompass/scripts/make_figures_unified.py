@@ -373,7 +373,7 @@ def _attribution(ax):
     follow = [(FOLLOW_MARK[RETAINED], "Retained"),
               (FOLLOW_MARK[CHAIN], "Fails chain-disjoint folds"),
               (FOLLOW_MARK[FLOOR], "Below 0.02 threshold"),
-              (r"$+$", "Repair rule only")]
+              (r"$+$", "Restoration rule only")]
     h_follow = [Line2D([], [], ls="", marker=m, ms=5.5, mec=INK, mfc=INK, mew=0.2, label=l) for m, l in follow]
     return h_rule, h_follow
 
