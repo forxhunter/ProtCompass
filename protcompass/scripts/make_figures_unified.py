@@ -25,6 +25,7 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.patches as mpatches
 import matplotlib.pyplot as plt
+from matplotlib import font_manager
 import numpy as np
 import pandas as pd
 from matplotlib.colors import LinearSegmentedColormap, ListedColormap
@@ -62,14 +63,18 @@ GROUP_ORDER = [[("stability", "amino-acid composition"), ("solubility", "amino-a
 # ---- shared style --------------------------------------------------------------------------------------------------
 W = 6.6                                   # canvas width in inches, identical for every figure
 FS_ROW, FS_ENC, FS_NUM, FS_AX, FS_LEG, FS_LETTER = 6.0, 5.6, 6.0, 6.5, 6.5, 10   # subscripts at 6.5 pt are 4.55 pt
-# Palette in the tone of Figure 1 (the hand-drawn schematic): four muted hue families at similar saturation --
-# slate teal, terracotta, indigo blue and purple -- plus neutral greys. Hues keep their earlier roles: teal for probe
-# scores, terracotta for downstream scores and for repair-rule detections, blue / terracotta / purple for the classes.
-INK, MUTED = "#2a2e3a", "#5b5f6b"
-TEAL = LinearSegmentedColormap.from_list("slate_teal", ["#f3f7f7", "#cfdfe1", "#9dbcc2", "#608490", "#2c4752"], N=256)
-ROSE = LinearSegmentedColormap.from_list("terracotta", ["#fcf4f1", "#efd6ce", "#d6a59c", "#b06a66", "#6e3537"], N=256)
-GROUP_COLOR = {"seq": "#48609c", "struct": "#a9605a", "multi": "#8662a3"}
-DETECT, SIGN_ONLY, BELOW = "#9c4a48", "#dbaaa4", "#8c8f96"
+# Palette taken from Figure 1 (2026-11-30). Classes use the colours of its encoder boxes: indigo for sequence-based,
+# teal for structure-based, lavender purple for multimodal. Each data figure takes the colour of the Figure 1 panel it
+# reports: teal for structural probing (Figure 2), terracotta for downstream tasks (Figure 3), purple for the erasure
+# and restoration analysis (Figure 4). Greys carry everything that is not a result.
+INK, MUTED, GRID = "#2a2e3a", "#6b6f7b", "#e4e6ea"
+TEAL = LinearSegmentedColormap.from_list("probe_teal", ["#f6faf9", "#d5e8e5", "#9ec7c1", "#5c938d", "#2b5753"], N=256)
+ROSE = LinearSegmentedColormap.from_list("terracotta", ["#fdf7f3", "#f4dcd0", "#e0aa99", "#bb6a5e", "#7b3b33"], N=256)
+GROUP_COLOR = {"seq": "#4a5c9e", "struct": "#4f8a84", "multi": "#8a6fb8"}
+PURPLE, PURPLE_DARK, PURPLE_MID, PURPLE_TINT = "#7f65b0", "#4b3a73", "#c6b9e2", "#efebf7"
+DETECT, SIGN_ONLY, BELOW = PURPLE, "#cdbfe6", "#8c8f96"
+ABOVE_MDE = "#b9a9dc"                     # Figure 4A: above the MDE without passing the erasure rule
+DETERMINED_COLOR = {True: "#7a7e8b", False: "#d9dbe0"}   # row strip of Figure 2: determined by coordinates / not
 MEASURED = {False: GROUP_COLOR["seq"], True: GROUP_COLOR["struct"]}   # sequence-only / coordinate-reading
 MEASURED_LABEL = {False: "Sequence-only", True: "Coordinate-reading"}
 DECLARED_LABEL = {"seq": "Sequence-based", "struct": "Structure-based", "multi": "Multimodal"}
@@ -82,7 +87,11 @@ TASK_NAME = {"ec_classification": "EC", "go_mf": "GO-MF", "go_bp": "GO-BP",
              "ppi_affinity": "PPI affinity"}
 TASKS = list(TASK_NAME)
 
-plt.rcParams.update({"font.size": FS_NUM, "font.family": "sans-serif", "font.sans-serif": ["DejaVu Sans"],
+for _f in Path("/usr/share/fonts/truetype/lato").glob("Lato-*.ttf"):   # Lato where installed, else DejaVu Sans
+    font_manager.fontManager.addfont(str(_f))
+plt.rcParams.update({"font.size": FS_NUM, "font.family": "sans-serif", "font.sans-serif": ["Lato", "DejaVu Sans"],
+                     "mathtext.fontset": "custom", "mathtext.rm": "Lato", "mathtext.it": "Lato:italic",
+                     "mathtext.bf": "Lato:bold", "mathtext.fallback": "stixsans",
                      "pdf.fonttype": 42, "axes.linewidth": 0.6, "xtick.major.width": 0.6, "ytick.major.width": 0.6,
                      "xtick.major.size": 2.5, "ytick.major.size": 2.5, "text.color": INK, "axes.labelcolor": INK,
                      "xtick.color": INK, "ytick.color": INK, "hatch.linewidth": 0.5, "hatch.color": "#9a9da6",
@@ -118,13 +127,18 @@ def legend_in(fig, handles, x_in, y_in, ncol=1, title=None, **kw):
 
 def dot_axes(ax):
     ax.spines[["top", "right", "left"]].set_visible(False)
+    ax.spines["bottom"].set_color(MUTED)
     ax.tick_params(axis="y", length=0, labelsize=FS_ROW)
-    ax.tick_params(axis="x", labelsize=FS_NUM)
+    ax.tick_params(axis="x", labelsize=FS_NUM, color=MUTED)
+    ax.grid(axis="x", color=GRID, linewidth=0.5, zorder=0)
+    ax.set_axisbelow(True)
 
 
 def heat_axes(ax):
-    ax.tick_params(axis="y", labelsize=FS_ROW)
-    ax.tick_params(axis="x", labelsize=FS_ENC)
+    ax.tick_params(axis="y", labelsize=FS_ROW, length=0)
+    ax.tick_params(axis="x", labelsize=FS_ENC, length=1.5, color=MUTED)
+    for s in ax.spines.values():
+        s.set_visible(False)
 
 
 def encoder_ticks(ax, encoders):
@@ -170,47 +184,115 @@ def save(fig, stem):
 
 
 # ---- Figure 2 ------------------------------------------------------------------------------------------------------
+IIP_DETERMINED = ["I1", "I2", "I3", "I6", "I7", "I8"]     # every label of the group is determined by the coordinates
+IIP_OPEN = ["I4", "I5", "I9"]                              # accessibility, B-factor and fold architecture are not
+
+
+def heat_block(fig, n_ref, n_enc, bottom, n_rows):
+    """Reference columns on the left, encoder columns on the right; the same geometry in Figures 2 and 3."""
+    left = HEAT_RIGHT - CELL * n_enc
+    w_ref, gap = CELL * n_ref, 0.9 * CELL
+    ax0 = axes_in(fig, left - gap - w_ref, bottom, w_ref, ROW * n_rows)
+    ax = axes_in(fig, left, bottom, CELL * n_enc, ROW * n_rows)
+    return ax0, ax
+
+
+def reference_ticks(ax, labels):
+    ax.set_xticks(range(len(labels)))
+    ax.set_xticklabels(labels, rotation=60, ha="right", rotation_mode="anchor", color=MUTED, style="italic",
+                       fontsize=FS_ENC)
+
+
+def group_strip(fig, ax, uses, n_seq):
+    """Measured input group as a colour strip above the encoder columns, split where the heat map is split."""
+    pos = ax.get_position()
+    _, H = fig.get_size_inches()
+    axs = fig.add_axes([pos.x0, pos.y1 + 0.035 / H, pos.width, 0.05 / H])
+    axs.imshow(uses.values.astype(int)[None, :], cmap=ListedColormap([MEASURED[False], MEASURED[True]]),
+               aspect="auto", vmin=0, vmax=1, interpolation="nearest")
+    axs.axvline(n_seq - 0.5, color="white", linewidth=2.5)
+    axs.set_xticks([]); axs.set_yticks([])
+    for s in axs.spines.values():
+        s.set_visible(False)
+
+
+def colorbar_at(fig, im, ax, label, ticks):
+    pos = ax.get_position()
+    cax = fig.add_axes([(HEAT_RIGHT + 0.1) / W, pos.y0, 0.07 / W, pos.height])
+    cb = fig.colorbar(im, cax=cax, ticks=ticks)
+    cb.ax.tick_params(labelsize=FS_NUM, length=1.5, color=MUTED)
+    cb.set_label(label, fontsize=FS_AX)
+    cb.outline.set_visible(False)
+
+
+def legend_row(fig, groups, y_in, x0=1.0, gap=0.3):
+    """Titled legends side by side, one per encoded quantity, starting at x0 inches."""
+    fig.canvas.draw()
+    x = x0
+    for title, handles in groups:
+        lg = legend_in(fig, handles, x, y_in, title=title)
+        x += lg.get_window_extent(fig.canvas.get_renderer()).width / fig.dpi + gap
+
+
+H_MEASURED = [Line2D([], [], color=MEASURED[k], lw=3, solid_capstyle="butt", label=MEASURED_LABEL[k])
+              for k in (False, True)]
+
+
 def fig2():
     fam, _ = S.matrix()
     uses = P.audit()
     encs = [s for s in fam.index if not s.startswith("ref_") and s in uses.index]
     assert len(encs) == 34, len(encs)
-    groups = {k: sorted([e for e in encs if P.declared(e) == k], key=lambda e: -fam.loc[e].mean())
-              for k in ("seq", "struct", "multi")}
-    order = groups["seq"] + groups["struct"] + groups["multi"]
-    iips = S.IIPS
+    # columns grouped by measured input, as in Figure 3; inside a group, by mean probe score
+    seq = sorted([e for e in encs if not uses[e]], key=lambda e: -fam.loc[e].mean())
+    crd = sorted([e for e in encs if uses[e]], key=lambda e: -fam.loc[e].mean())
+    order = seq + crd
+    iips = IIP_DETERMINED + IIP_OPEN
     rows = [{"I5": "B-factor"}.get(i, P.IIP_SHORT[i].replace("\n", " ").replace("/ ", "/")) for i in iips]
-    left = HEAT_RIGHT - CELL * len(order)
 
-    fig = canvas(3.9)
-    ax = axes_in(fig, left, 2.25, CELL * len(order), ROW * len(iips))
-    vals = fam.loc[order].values.T
+    fig = canvas(3.3)
+    ax0, ax = heat_block(fig, 2, len(order), 1.3, len(iips))
+    floors = np.vstack([fam.loc[S.SEQ_FLOORS, iips].max().values, fam.loc[S.ALL_FLOORS, iips].max().values]).T
+    ax0.imshow(floors, cmap=TEAL, aspect="auto", vmin=0.05, vmax=0.95, interpolation="nearest")
+    reference_ticks(ax0, ["Best sequence floor", "Best of ten floors"])
+    ax0.set_yticks([])
+    heat_axes(ax0)
+
+    vals = fam.loc[order, iips].values.T
     im = ax.imshow(vals, cmap=TEAL, aspect="auto", vmin=0.05, vmax=0.95, interpolation="nearest")
     hatch_missing(ax, vals)
     encoder_ticks(ax, order)
-    ax.set_yticks(range(len(iips))); ax.set_yticklabels(rows)
+    ax.set_yticks([])
     heat_axes(ax)
-    for cut in (len(groups["seq"]), len(groups["seq"]) + len(groups["struct"])):
-        ax.axvline(cut - 0.5, color="white", linewidth=2.5)
-    colorbar(fig, im, ax, "Probe score", [0.2, 0.4, 0.6, 0.8])
-    letter(fig, ax, "A")
+    ax.axvline(len(seq) - 0.5, color="white", linewidth=2.5)
+    for a in (ax0, ax):
+        a.axhline(len(IIP_DETERMINED) - 0.5, color="white", linewidth=2.5)
+    group_strip(fig, ax, uses[order], len(seq))
 
-    ax2 = axes_in(fig, left, 1.05, CELL * len(order), ROW * 2)
-    strip = np.vstack([fam.loc[S.SEQ_FLOORS].max().values, fam.loc[S.ALL_FLOORS].max().values])
-    ax2.imshow(strip, cmap=TEAL, aspect="auto", vmin=0.05, vmax=0.95, interpolation="nearest")
-    ax2.set_yticks([0, 1]); ax2.set_yticklabels(["Best sequence floor", "Best of all ten floors"])
-    ax2.set_xticks(range(len(iips)))
-    ax2.set_xticklabels(rows, rotation=20, ha="right", rotation_mode="anchor")
-    heat_axes(ax2); ax2.tick_params(axis="x", labelsize=FS_ROW)
-    letter(fig, ax2, "B")
-    legend_in(fig, H_DECLARED + [H_MISSING], 1.6, 0.52, ncol=4)
+    # row strip: determined by the input coordinates or not; the row labels sit on it
+    pos = ax0.get_position()
+    _, H = fig.get_size_inches()
+    axr = fig.add_axes([pos.x0 - 0.1 / W, pos.y0, 0.045 / W, pos.height])
+    det = np.array([i in IIP_DETERMINED for i in iips])
+    axr.imshow(det.astype(int)[:, None], cmap=ListedColormap([DETERMINED_COLOR[False], DETERMINED_COLOR[True]]),
+               aspect="auto", vmin=0, vmax=1, interpolation="nearest")
+    axr.axhline(len(IIP_DETERMINED) - 0.5, color="white", linewidth=2.5)
+    axr.set_xticks([]); axr.set_yticks(range(len(iips))); axr.set_yticklabels(rows)
+    heat_axes(axr)
+    colorbar_at(fig, im, ax, "Probe score", [0.2, 0.4, 0.6, 0.8])
+    h_det = [mpatches.Patch(color=DETERMINED_COLOR[True], label="Determined by coordinates"),
+             mpatches.Patch(color=DETERMINED_COLOR[False], label="Not determined")]
+    legend_row(fig, [("Input", H_MEASURED), ("Class", H_DECLARED), ("Label", h_det + [H_MISSING])], 0.5)
     save(fig, "Figure2")
 
 
 # ---- Figure 3 ------------------------------------------------------------------------------------------------------
 def fig3():
     wall = pd.read_csv(ROOT / "extract" / "scores2_wide.csv", index_col=0)
+    variants = pd.read_csv(ROOT / "extract" / "ref_variants" / "scores2_wide.csv", index_col=0)
     ref = wall.loc["ref_composition", TASKS]
+    dip = variants.loc["ref_comp_dipeptide", TASKS]
+    assert np.allclose(variants.loc["ref_composition", TASKS].values, ref.values, atol=5e-4)
     w = wall.drop(index="ref_composition")[TASKS]
     assert len(w) == 34, len(w)
     for t in TASKS:
@@ -221,52 +303,37 @@ def fig3():
     w = w.loc[idx]
     lo, hi = w.min(), w.max()
     norm = (w - lo) / (hi - lo)                                  # encoder colours scaled within task
-    assert (ref >= lo).all() and (ref <= hi).all()               # the reference sits inside every encoder range
-    ref_norm = (ref - lo) / (hi - lo)
-
-    n = len(w)
-    w_ref, gap = 2.0 * CELL, 0.9 * CELL
-    left = HEAT_RIGHT - CELL * n
-    left_ref = left - gap - w_ref
-    bottom, height = 1.3, ROW * len(TASKS)
+    refs = pd.concat([ref, dip], axis=1)
+    refs_norm = refs.sub(lo, axis=0).div(hi - lo, axis=0).clip(0, 1)   # a reference above every encoder is darkest
+    near = (ref - w.median()).abs() <= 0.02
 
     fig = canvas(3.3)
-    ax0 = axes_in(fig, left_ref, bottom, w_ref, height)
-    ax0.imshow(ref_norm.values[:, None], cmap=ROSE, aspect="auto", vmin=0, vmax=1, interpolation="nearest")
+    ax0, ax = heat_block(fig, 2, len(w), 1.3, len(TASKS))
+    ax0.imshow(refs_norm.values, cmap=ROSE, aspect="auto", vmin=0, vmax=1, interpolation="nearest")
+    rows = [i for i, t in enumerate(TASKS) if near[t]]
+    ax0.scatter([0] * len(rows), rows, s=7, color=INK, edgecolor="white", linewidth=0.4, zorder=3)
     ax0.set_yticks(range(len(TASKS))); ax0.set_yticklabels([TASK_NAME[t] for t in TASKS])
-    ax0.set_xticks([0]); ax0.set_xticklabels(["Composition + length"], rotation=60, ha="right",
-                                            rotation_mode="anchor", color=MUTED, style="italic")
+    reference_ticks(ax0, ["Composition + length", "+ Dipeptides"])
     heat_axes(ax0)
-    for s in ax0.spines.values():
-        s.set_linewidth(0.9)
 
-    ax = axes_in(fig, left, bottom, CELL * n, height)
-    vals = norm.values.T
-    im = ax.imshow(vals, cmap=ROSE, aspect="auto", vmin=0, vmax=1, interpolation="nearest")
-    hatch_missing(ax, w.values.T)
     n_seq = int((~uses.loc[idx]).sum())
+    im = ax.imshow(norm.values.T, cmap=ROSE, aspect="auto", vmin=0, vmax=1, interpolation="nearest")
+    hatch_missing(ax, w.values.T)
     ax.axvline(n_seq - 0.5, color="white", linewidth=2.5)
     ax.set_yticks([])
     encoder_ticks(ax, idx)
     heat_axes(ax)
-    colorbar(fig, im, ax, "Score, scaled within task", [0, 0.2, 0.4, 0.6, 0.8, 1.0])
+    group_strip(fig, ax, uses.loc[idx], n_seq)
+    colorbar_at(fig, im, ax, "Score, scaled within task", [0, 0.2, 0.4, 0.6, 0.8, 1.0])
 
-    # measured input group as a colour strip above the encoder columns, split at the same place as the heat map
-    axs = axes_in(fig, left, bottom + height + 0.035, CELL * n, 0.05)
-    axs.imshow(uses.loc[idx].values.astype(int)[None, :], cmap=ListedColormap([MEASURED[False], MEASURED[True]]),
-               aspect="auto", vmin=0, vmax=1, interpolation="nearest")
-    axs.axvline(n_seq - 0.5, color="white", linewidth=2.5)
-    axs.set_xticks([]); axs.set_yticks([])
-    for s in axs.spines.values():
-        s.set_visible(False)
-
-    h_meas = [Line2D([], [], color=MEASURED[k], lw=3, solid_capstyle="butt", label=MEASURED_LABEL[k])
-              for k in (False, True)]
-    legend_in(fig, h_meas + H_DECLARED + ([H_MISSING] if np.isnan(w.values).any() else []), 1.6, 0.42, ncol=3)
+    h_near = Line2D([], [], ls="", marker="o", ms=3, mfc=INK, mec="white", mew=0.4,
+                    label="Within 0.02 of encoder median")
+    legend_row(fig, [("Input", H_MEASURED), ("Class", H_DECLARED),
+                     ("Reference", [h_near] + ([H_MISSING] if np.isnan(w.values).any() else []))], 0.5)
     save(fig, "Figure3")
-    med = w.median()
-    print("fig3 check: reference within 0.02 of the encoder median on",
-          [t for t in TASKS if abs(ref[t] - med[t]) <= 0.02])
+    print("fig3 check: reference within 0.02 of the encoder median on", [t for t in TASKS if near[t]])
+    print("fig3 check: encoders above the dipeptide reference",
+          {t: int((w[t] > dip[t]).sum()) for t in ("ec_classification", "stability", "fluorescence", "ppi_affinity")})
 
 
 # ---- Figure 4 ------------------------------------------------------------------------------------------------------
@@ -290,15 +357,15 @@ def _screen(ax):
     for i, t in enumerate(keep):
         g = d[d.task == t]; bound, r = g.mde.max(), reach[t]
         if r > 0:
-            ax.barh(i, r, height=0.62, color=TEAL(0.15), zorder=1)
-        ax.barh(i, bound, height=0.62, color=TEAL(0.55), zorder=2)
-        ax.plot([bound, bound], [i - 0.31, i + 0.31], color=TEAL(0.95), lw=0.9, zorder=3, solid_capstyle="butt")
+            ax.barh(i, r, height=0.62, color=PURPLE_TINT, zorder=1)
+        ax.barh(i, bound, height=0.62, color=PURPLE_MID, zorder=2)
+        ax.plot([bound, bound], [i - 0.31, i + 0.31], color=PURPLE_DARK, lw=0.9, zorder=3, solid_capstyle="butt")
         for row in g.itertuples():
             if (t, row.concept) in ruled:
                 assert row.eff > bound, (t, row.concept)         # a ruled pair is always above the MDE here
-                ax.scatter(row.eff, i, s=17, facecolor=DETECT, edgecolor=INK, linewidth=0.9, zorder=6, clip_on=False)
+                ax.scatter(row.eff, i, s=17, facecolor=PURPLE_DARK, edgecolor=PURPLE_DARK, linewidth=1.0, zorder=6, clip_on=False)
             elif row.eff > bound:
-                ax.scatter(row.eff, i, s=14, facecolor=DETECT, edgecolor="white", linewidth=0.5, zorder=5,
+                ax.scatter(row.eff, i, s=14, facecolor=ABOVE_MDE, edgecolor="white", linewidth=0.5, zorder=5,
                            clip_on=False)
             else:
                 ax.scatter(row.eff, i, s=13, facecolor="white", edgecolor=BELOW, linewidth=0.8, zorder=4,
@@ -309,11 +376,11 @@ def _screen(ax):
     ax.set_xticks([0.0, 0.1, 0.2, 0.3, 0.4])
     ax.set_xlabel(r"Sham-referenced erasure effect ($\Delta_{\rm sham}$)", fontsize=FS_AX)
     dot_axes(ax)
-    return [mpatches.Patch(facecolor=TEAL(0.55), edgecolor=TEAL(0.95), linewidth=0.6,
+    return [mpatches.Patch(facecolor=PURPLE_MID, edgecolor=PURPLE_DARK, linewidth=0.6,
                            label="Minimum detectable effect (MDE)"),
-            mpatches.Patch(color=TEAL(0.15), label="Reachable range"),
-            Line2D([], [], marker="o", ls="", ms=4, mfc=DETECT, mec=INK, mew=0.9, label="Passes erasure rule"),
-            Line2D([], [], marker="o", ls="", ms=4, mfc=DETECT, mec=DETECT, label="Above MDE"),
+            mpatches.Patch(color=PURPLE_TINT, label="Reachable range"),
+            Line2D([], [], marker="o", ls="", ms=4, mfc=PURPLE_DARK, mec=PURPLE_DARK, mew=1.0, label="Passes erasure rule"),
+            Line2D([], [], marker="o", ls="", ms=4, mfc=ABOVE_MDE, mec=ABOVE_MDE, label="Above MDE"),
             Line2D([], [], marker="o", ls="", ms=3.6, mfc="white", mec=BELOW, mew=0.8, label="Below MDE")]
 
 
@@ -339,7 +406,7 @@ def _attribution(ax):
              "secondary structure content": "sec. structure", "global shape": "global shape",
              "contact order": "contact order", "size": "size"}
     task = dict(TASK_NAME, ppi_affinity="PPI")
-    ax.axhspan(-0.5, len(GROUP_ORDER[0]) - 0.5, color="#eef0f3", zorder=0, lw=0)   # locates the retained pairs; encodes no value
+    ax.axhspan(-0.5, len(GROUP_ORDER[0]) - 0.5, color=PURPLE_TINT, zorder=0, lw=0)   # locates the retained pairs; encodes no value
     for b in np.cumsum([len(g) for g in GROUP_ORDER]):
         ax.axhline(b - 0.5, color="#b9bcc4", lw=0.5, ls=(0, (2, 2)), zorder=1)
     labels, marks = [], []
